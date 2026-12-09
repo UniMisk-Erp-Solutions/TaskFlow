@@ -1,6 +1,8 @@
 import { Link } from "react-router-dom";
-import { Layout, Github, Twitter, Linkedin } from "lucide-react";
-import { tone, display, BRAND } from "../../lib/ui";
+import { Github, Twitter, Linkedin } from "lucide-react";
+import { tone, display } from "../../lib/ui";
+import { HOME_DARK_VARS } from "../../lib/homeDark";
+import { GUIDE_LINKS } from "../../lib/pageLinks.js";
 
 const columns = [
   {
@@ -8,8 +10,8 @@ const columns = [
     links: [
       { to: "/features", label: "Features" },
       { to: "/pricing", label: "Pricing" },
-      { to: "/security", label: "Security" },
-      { to: "/docs", label: "Changelog" },
+      { to: "/security", label: "Security at TaskFlow" },
+      { to: "/docs", label: "Documentation and guides" },
     ],
   },
   {
@@ -20,26 +22,30 @@ const columns = [
       { to: "/online-task-planner", label: "Online task planner" },
       { to: "/kanban-board-software", label: "Kanban board" },
       { to: "/employee-task-tracking", label: "Employee task tracking" },
+      { to: "/task-approval-workflow-software", label: "Task approval workflow software" },
     ],
   },
   {
     title: "Company",
     links: [
-      { to: "/about", label: "About" },
-      { to: "/contact", label: "Contact" },
-      { to: "/about", label: "Careers" },
-      { to: "/contact", label: "Press" },
+      { to: "/about", label: "About TaskFlow" },
+      { to: "/contact", label: "Contact sales or support" },
+      { to: "/contact", label: "Press and media enquiries" },
     ],
   },
-  {
-    title: "Resources",
-    links: [
-      { to: "/docs", label: "Documentation" },
-      { to: "/blog", label: "Blog" },
-      { to: "/privacy", label: "Privacy" },
-      { to: "/terms", label: "Terms" },
-    ],
-  },
+];
+
+const resourceLinks = [
+  { to: "/docs", label: "Documentation and guides" },
+  { to: "/faq", label: "FAQ: plans, features and setup" },
+  { to: "/blog", label: "Blog: task management guides" },
+  { to: "/privacy", label: "Privacy Policy" },
+  { to: "/terms", label: "Terms of Service" },
+  { to: "/refunds", label: "Refund Policy" },
+  { to: "/cookies", label: "Cookie Policy" },
+  { to: "/acceptable-use", label: "Acceptable Use Policy" },
+  { to: "/grievances", label: "Grievance Redressal" },
+  { to: "/disclaimer", label: "Disclaimer" },
 ];
 
 const socials = [
@@ -53,6 +59,7 @@ export const Footer = () => {
   return (
     <footer
       style={{
+        ...HOME_DARK_VARS,
         borderTop: `1px solid ${tone.border}`,
         background: tone.card,
       }}
@@ -76,21 +83,7 @@ export const Footer = () => {
           {/* Brand block */}
           <div style={{ display: "flex", flexDirection: "column", gap: 18, maxWidth: 280 }}>
             <Link to="/" style={{ display: "inline-flex", alignItems: "center", gap: 10, textDecoration: "none", color: tone.fg }}>
-              <div
-                style={{
-                  width: 32,
-                  height: 32,
-                  background: BRAND,
-                  borderRadius: 8,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  color: "white",
-                  boxShadow: `0 4px 12px -4px ${BRAND}80`,
-                }}
-              >
-                <Layout size={17} strokeWidth={2.2} />
-              </div>
+              <img src="/logo-mark.png" alt="" width={34} height={34} style={{ width: 34, height: 34, borderRadius: 9, display: "block" }} />
               <span style={{ ...display, fontSize: 15, fontWeight: 600, color: tone.fg }}>Taskflow</span>
             </Link>
             <p style={{ fontSize: 14, color: tone.muted, lineHeight: 1.6, margin: 0 }}>
@@ -151,6 +144,35 @@ export const Footer = () => {
             </div>
           ))}
         </div>
+
+        {/* Resources: shown across five columns */}
+        <nav aria-labelledby="footer-resources" style={{ marginBottom: 48 }}>
+          <h4 id="footer-resources" style={{ fontSize: 12, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", color: tone.fg, margin: "0 0 20px" }}>
+            Resources
+          </h4>
+          <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gridAutoFlow: "column", gridTemplateRows: "repeat(2, auto)", gridAutoColumns: "minmax(0, 1fr)", gap: "12px 32px" }} className="tf-footer-resources">
+            {resourceLinks.map((l: { to: string; label: string }) => (
+              <li key={l.label}>
+                <Link to={l.to} style={{ fontSize: 14, color: tone.muted, textDecoration: "none", lineHeight: 1.4 }}>{l.label}</Link>
+              </li>
+            ))}
+          </ul>
+          <style>{"@media (max-width: 900px){.tf-footer-resources{grid-auto-flow:row !important;grid-template-rows:none !important;grid-template-columns:repeat(2,minmax(0,1fr))}}@media (max-width: 520px){.tf-footer-resources{grid-template-columns:1fr !important}}"}</style>
+        </nav>
+
+        {/* Guides: every guide, with its own title as the link text */}
+        <nav aria-labelledby="footer-guides" style={{ marginBottom: 48 }}>
+          <h4 id="footer-guides" style={{ fontSize: 12, fontWeight: 600, letterSpacing: "0.12em", textTransform: "uppercase", color: tone.fg, margin: "0 0 20px" }}>
+            Popular guides
+          </h4>
+          <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: "12px 32px", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))" }}>
+            {GUIDE_LINKS.map((g: { to: string; label: string }) => (
+              <li key={g.to}>
+                <Link to={g.to} style={{ fontSize: 14, color: tone.muted, textDecoration: "none", lineHeight: 1.4 }}>{g.label}</Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
 
         {/* Bottom strip */}
         <div

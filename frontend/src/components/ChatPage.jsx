@@ -5,6 +5,8 @@ import {
   FileText, Download, Reply, MoreVertical, Copy, Users, Plus, Check, LogOut, Crown, UserPlus, Info, PanelLeftClose, PanelLeftOpen,
 } from 'lucide-react';
 import supabase from '../supabaseClient';
+import api from '../api';
+import { chatFileUrl, downloadChatFile } from '../chatFiles';
 import { useAuth } from '../AuthContext';
 import { useLiveRefresh } from '../useRealtime';
 
@@ -63,6 +65,14 @@ function attachmentLabel(m) {
   return `📄 ${m.attachment_name || 'File'}`;
 }
 
+/** The list with the message's conversation moved to the top; null when that conversation is not in the list yet. */
+function withBumpedConversation(list, msg) {
+  if (!list.some((c) => c.id === msg.conversation_id)) return null;
+  return list
+    .map((c) => (c.id === msg.conversation_id ? { ...c, last_message_at: msg.created_at } : c))
+    .sort((x, y) => new Date(y.last_message_at) - new Date(x.last_message_at));
+}
+
 function Avatar({ name, size = 34, group = false, team = false }) {
   return (
     <span
@@ -79,31 +89,22 @@ function Avatar({ name, size = 34, group = false, team = false }) {
   );
 }
 
-// Signed links for chat attachments are cached (and shared between messages asking at the same time). A long chat otherwise
-// requests one link per image on every open or refresh, which piles up behind the auth lock and slows everything down.
-const chatUrlCache = new Map(); // path -> { promise, at }
-const CHAT_URL_TTL_MS = 50 * 60 * 1000; // links are signed for an hour
-function chatFileUrl(path) {
-  const hit = chatUrlCache.get(path);
-  if (hit && Date.now() - hit.at < CHAT_URL_TTL_MS) return hit.promise;
-  const promise = (async () => {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        const { data } = await supabase.storage.from('chat-files').createSignedUrl(path, 3600);
-        if (data?.signedUrl) return data.signedUrl;
-      } catch { /* try once more, then give up quietly */ }
-      await new Promise((r) => { window.setTimeout(r, 400); });
-    }
-    chatUrlCache.delete(path); // do not remember a failure
-    return null;
-  })();
-  chatUrlCache.set(path, { promise, at: Date.now() });
-  return promise;
-}
-
-/** Full-screen image viewer: opens in the same tab and closes with the X, Esc, or a click outside the picture. */
-function ImageLightbox({ url, name, onClose }) {
+/** Full-screen viewer for an image or a PDF: opens in the same tab and closes with the X, Esc, or a click outside it. */
+function ImageLightbox({ url, name, path, onClose, pdf = false }) {
   const closeRef = useRef(null);
+  const [pdfUrl, setPdfUrl] = useState('');
+  const [pdfFailed, setPdfFailed] = useState(false);
+  useEffect(() => {
+    if (!pdf) return undefined;
+    let alive = true;
+    let made = '';
+    fetch(url).then((r) => (r.ok ? r.blob() : Promise.reject(new Error('load failed')))).then((blob) => {
+      if (!alive) return;
+      made = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
+      setPdfUrl(made);
+    }).catch(() => { if (alive) setPdfFailed(true); });
+    return () => { alive = false; if (made) URL.revokeObjectURL(made); };
+  }, [pdf, url]);
   useEffect(() => {
     closeRef.current?.focus();
     const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
@@ -129,11 +130,17 @@ function ImageLightbox({ url, name, onClose }) {
       onDoubleClick={stop}
       style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'rgba(0,0,0,0.9)', display: 'grid', placeItems: 'center', padding: '64px 16px 16px' }}
     >
-      <button ref={closeRef} type="button" aria-label="Close image" title="Close (Esc)" onClick={onClose} style={{ ...round, right: 12 }}><X size={20} /></button>
-      <a aria-label="Download image" title="Download" href={url} download={name} style={{ ...round, right: 60 }}><Download size={18} /></a>
+      <button ref={closeRef} type="button" aria-label={pdf ? 'Close preview' : 'Close image'} title="Close (Esc)" onClick={onClose} style={{ ...round, right: 12 }}><X size={20} /></button>
+      <button type="button" aria-label={pdf ? 'Download file' : 'Download image'} title="Download" onClick={() => downloadChatFile(url, name, path)} style={{ ...round, right: 60 }}><Download size={18} /></button>
       {/* Sized from the screen (not from the box around it, which has no fixed height): never bigger than ~90% of the width or
           ~75% of the height, never stretched beyond its real size. */}
-      <img src={url} alt={name} style={{ width: 'auto', height: 'auto', maxWidth: 'min(90vw, 900px)', maxHeight: 'min(75vh, 700px)', objectFit: 'contain', borderRadius: 10, boxShadow: '0 12px 40px rgba(0,0,0,0.5)' }} />
+      {pdf ? (
+        pdfUrl
+          ? <iframe title={name} src={pdfUrl} style={{ width: 'min(94vw, 1000px)', height: '100%', border: 0, borderRadius: 10, background: '#fff' }} />
+          : <span style={{ color: '#fff', fontSize: 14 }}>{pdfFailed ? 'Could not load the preview. Use the download button.' : 'Loading…'}</span>
+      ) : (
+        <img src={url} alt={name} style={{ width: 'auto', height: 'auto', maxWidth: 'min(90vw, 900px)', maxHeight: 'min(75vh, 700px)', objectFit: 'contain', borderRadius: 10, boxShadow: '0 12px 40px rgba(0,0,0,0.5)' }} />
+      )}
     </div>,
     document.body,
   );
@@ -165,22 +172,39 @@ function Attachment({ msg }) {
         >
           <img draggable={false} src={url} alt={msg.attachment_name} style={{ maxWidth: 260, maxHeight: 260, borderRadius: 10, display: 'block' }} />
         </a>
-        {viewing && <ImageLightbox url={url} name={msg.attachment_name} onClose={() => setViewing(false)} />}
+        {viewing && <ImageLightbox url={url} name={msg.attachment_name} path={msg.attachment_path} onClose={() => setViewing(false)} />}
       </>
     );
   }
   if (type.startsWith('audio/')) return <audio src={url} controls preload="metadata" style={{ maxWidth: 260 }} />;
   if (type.startsWith('video/')) return <video src={url} controls preload="metadata" style={{ maxWidth: 280, borderRadius: 10 }} />;
+  const isPdf = type === 'application/pdf' || /.pdf$/i.test(msg.attachment_name || '');
+  const name = msg.attachment_name;
   return (
-    <a className="tf-chat-attach" href={url} target="_blank" rel="noreferrer" download={msg.attachment_name}
-      style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'inherit', textDecoration: 'none' }}>
-      <FileText size={20} />
-      <span style={{ minWidth: 0 }}>
-        <span style={{ display: 'block', fontSize: 13, fontWeight: 600, overflowWrap: 'anywhere' }}>{msg.attachment_name}</span>
-        <span style={{ fontSize: 11, opacity: 0.75 }}>{formatSize(msg.attachment_size)}</span>
-      </span>
-      <Download size={15} />
-    </a>
+    <>
+    <div className="tf-chat-attach" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      {/* The file itself: a PDF opens the preview, any other file downloads. */}
+      <a href={url} target="_blank" rel="noreferrer" download={name}
+        onClick={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey) return; // Ctrl/Cmd-click still opens a new tab
+          e.preventDefault();
+          if (isPdf) setViewing(true); else downloadChatFile(url, name, msg.attachment_path);
+        }}
+        style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'inherit', textDecoration: 'none', minWidth: 0 }}>
+        <FileText size={20} />
+        <span style={{ minWidth: 0 }}>
+          <span style={{ display: 'block', fontSize: 13, fontWeight: 600, overflowWrap: 'anywhere' }}>{name}</span>
+          <span style={{ fontSize: 11, opacity: 0.75 }}>{formatSize(msg.attachment_size)}</span>
+        </span>
+      </a>
+      {/* The arrow always downloads, for every file type. */}
+      <button type="button" aria-label={`Download ${name}`} title="Download" onClick={(e) => { e.stopPropagation(); downloadChatFile(url, name, msg.attachment_path); }}
+        style={{ background: 'none', border: 0, padding: 4, color: 'inherit', cursor: 'pointer', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+        <Download size={15} />
+      </button>
+    </div>
+    {viewing && <ImageLightbox pdf url={url} name={msg.attachment_name} path={msg.attachment_path} onClose={() => setViewing(false)} />}
+    </>
   );
 }
 
@@ -226,6 +250,76 @@ export function Linkified({ text, linkColor, mine }) {
   return <>{parts.length ? parts : value}</>;
 }
 
+// ── Formatting: ```code blocks``` and `inline code` keep their spacing in a monospace font; everything else keeps its line breaks. ──
+const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace';
+
+/** Splits a message into plain-text parts and fenced code blocks. An unclosed fence runs to the end of the message. */
+export function splitCodeBlocks(text) {
+  const value = String(text ?? '');
+  const parts = [];
+  const fence = /```([\w+#.-]*)[ \t]*\n?([\s\S]*?)(?:```|$)/g;
+  let last = 0;
+  for (const m of value.matchAll(fence)) {
+    if (m.index > last) parts.push({ type: 'text', text: value.slice(last, m.index) });
+    parts.push({ type: 'code', lang: m[1] || '', code: m[2].replace(/\n$/, '') });
+    last = m.index + m[0].length;
+  }
+  if (last < value.length) parts.push({ type: 'text', text: value.slice(last) });
+  return parts;
+}
+
+/** Pasted code without a fence: several lines that look like source code are wrapped in one so the indentation survives. */
+export function autoFenceCode(body) {
+  const text = String(body ?? '');
+  if (text.includes('```')) return text;
+  const lines = text.split('\n').filter((l) => l.trim());
+  if (lines.length < 3) return text;
+  const codeLike = /^(\s{2,}|\t)|[{};]\s*$|^\s*(const|let|var|function|import|export|def|class|return|if|else|for|while|public|private|static|#include|<\/?[a-z][\w-]*)\b/i;
+  const hits = lines.filter((l) => codeLike.test(l)).length;
+  return hits / lines.length >= 0.6 ? `\`\`\`\n${text}\n\`\`\`` : text;
+}
+
+function CodeBlock({ code, lang, mine }) {
+  const [copied, setCopied] = useState(false);
+  async function copy(e) {
+    e.stopPropagation();
+    try { await navigator.clipboard.writeText(code); setCopied(true); window.setTimeout(() => setCopied(false), 1400); } catch { /* clipboard blocked: nothing to do */ }
+  }
+  return (
+    <div style={{ margin: '4px 0', borderRadius: 8, overflow: 'hidden', background: mine ? 'rgba(0,0,0,0.28)' : 'rgba(0,0,0,0.35)', border: '1px solid rgba(255,255,255,0.12)', textAlign: 'left' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '3px 8px', fontSize: 11, opacity: 0.85, borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
+        <span>{lang || 'code'}</span>
+        <button type="button" onClick={copy} style={{ border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', font: 'inherit', padding: 0 }}>{copied ? 'Copied' : 'Copy'}</button>
+      </div>
+      <pre style={{ margin: 0, padding: '8px 10px', overflowX: 'auto', whiteSpace: 'pre', overflowWrap: 'normal', wordBreak: 'normal', tabSize: 2, fontFamily: MONO, fontSize: 12.5, lineHeight: 1.5, color: 'inherit' }}>
+        <code>{code}</code>
+      </pre>
+    </div>
+  );
+}
+
+/** A message body: code blocks, `inline code` and clickable links, with line breaks kept. */
+export function MessageText({ text, mine }) {
+  const parts = splitCodeBlocks(text);
+  return (
+    <>
+      {parts.map((part, i) => {
+        if (part.type === 'code') return <CodeBlock key={i} code={part.code} lang={part.lang} mine={mine} />;
+        // The line break right next to a code block is part of the block, not an empty line.
+        let t = part.text;
+        if (i > 0) t = t.replace(/^\n/, '');
+        if (i < parts.length - 1) t = t.replace(/\n$/, '');
+        if (!t) return null;
+        return t.split(/(`[^`\n]+`)/g).map((seg, j) => (
+          /^`[^`\n]+`$/.test(seg)
+            ? <code key={`${i}-${j}`} style={{ fontFamily: MONO, fontSize: '0.92em', padding: '1px 5px', borderRadius: 5, background: 'rgba(0,0,0,0.3)' }}>{seg.slice(1, -1)}</code>
+            : <Linkified key={`${i}-${j}`} text={seg} mine={mine} />
+        ));
+      })}
+    </>
+  );
+}
+
 /** One chat bubble with swipe-right / double-click to reply and hover actions. */
 /** True on devices where touch is the main way of pointing (phones, tablets) and inside the installed app. */
 export function swipeReplyAvailable() {
@@ -235,10 +329,32 @@ export function swipeReplyAvailable() {
   return installedApp || touchFirst;
 }
 
-export function MessageRow({ msg, mine, showName, senderName, quoted, quotedName, highlighted, onReply, onEdit, onDelete, onJumpTo }) {
+// Long messages fold like in WhatsApp: the first part with "Show more", and "Show less" once opened.
+const FOLD_CHARS = 600;
+const FOLD_LINES = 12;
+export function foldMessage(body) {
+  const text = String(body ?? '');
+  const lines = text.split('\n');
+  if (text.length <= FOLD_CHARS && lines.length <= FOLD_LINES) return { long: false, preview: text };
+  let preview = lines.slice(0, FOLD_LINES).join('\n');
+  if (preview.length > FOLD_CHARS) {
+    preview = preview.slice(0, FOLD_CHARS);
+    const cut = preview.search(/\s\S*$/); // end on a whole word
+    if (cut > FOLD_CHARS * 0.6) preview = preview.slice(0, cut);
+  }
+  preview = preview.trimEnd();
+  // Cutting inside a code block must not leave it open, or the rest of the bubble would render as code.
+  if ((preview.match(/```/g) || []).length % 2 === 1) preview += '\n```';
+  return { long: true, preview: `${preview}${preview.endsWith('```') ? '' : '…'}` };
+}
+
+export function MessageRow({ msg, mine, showName, senderName, quoted, quotedName, highlighted, onReply, onEdit, onDelete, onJumpTo, seenBy = null, direct = false }) {
   const bubbleRef = useRef(null);
   const drag = useRef(null);
   const swallowClick = useRef(false); // a swipe that began on an image/file must not also open it
+  const [seenOpen, setSeenOpen] = useState(false); // "Seen by" list expanded to show everyone
+  const [expanded, setExpanded] = useState(false); // long message opened with "Show more"
+  const fold = useMemo(() => foldMessage(msg.body), [msg.body]);
 
   function onPointerDown(e) {
     // Swipe-to-reply is for phones and the installed app only. On a desktop (mouse, pen, a touchscreen laptop, a window
@@ -286,7 +402,7 @@ export function MessageRow({ msg, mine, showName, senderName, quoted, quotedName
         alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '78%', display: 'flex', flexDirection: 'column',
         alignItems: mine ? 'flex-end' : 'flex-start', touchAction: 'pan-y',
         borderRadius: 12, transition: 'background 300ms ease',
-        background: highlighted ? 'rgba(86,69,212,0.18)' : 'transparent',
+        background: highlighted ? 'rgba(86, 69, 212,0.18)' : 'transparent',
       }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -300,7 +416,7 @@ export function MessageRow({ msg, mine, showName, senderName, quoted, quotedName
         <div
           style={{
             padding: '8px 12px', borderRadius: 14, fontSize: 14, lineHeight: 1.45,
-            whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', userSelect: 'text',
+            whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', userSelect: 'text', minWidth: 0, maxWidth: '100%',
             background: mine ? 'var(--color-primary)' : 'var(--tf-pearl)',
             color: mine ? '#fff' : 'var(--tf-text)',
             border: mine ? 'none' : '1px solid var(--tf-border)',
@@ -314,7 +430,7 @@ export function MessageRow({ msg, mine, showName, senderName, quoted, quotedName
                 display: 'block', width: '100%', textAlign: 'left', marginBottom: 6, padding: '5px 8px',
                 borderRadius: 8, border: 'none', borderLeft: '3px solid', cursor: quoted ? 'pointer' : 'default',
                 borderLeftColor: mine ? 'rgba(255,255,255,0.8)' : 'var(--color-primary)',
-                background: mine ? 'rgba(255,255,255,0.18)' : 'rgba(86,69,212,0.08)',
+                background: mine ? 'rgba(255,255,255,0.18)' : 'rgba(86, 69, 212,0.08)',
                 color: 'inherit', font: 'inherit', fontSize: 12.5,
               }}
             >
@@ -325,12 +441,44 @@ export function MessageRow({ msg, mine, showName, senderName, quoted, quotedName
             </button>
           )}
           {msg.attachment_path && <div style={{ marginBottom: msg.body ? 6 : 0 }}><Attachment msg={msg} /></div>}
-          <Linkified text={msg.body} mine={mine} />
+          <MessageText text={fold.long && !expanded ? fold.preview : msg.body} mine={mine} />
+          {fold.long && (
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); setExpanded((v) => !v); }}
+              aria-expanded={expanded}
+              style={{ display: 'block', marginTop: 4, padding: 0, border: 'none', background: 'transparent', cursor: 'pointer', font: 'inherit', fontSize: 13, fontWeight: 600, color: mine ? '#fff' : 'var(--color-primary)', textDecoration: 'underline', textUnderlineOffset: 2 }}
+            >
+              {expanded ? 'Show less' : 'Show more'}
+            </button>
+          )}
           {msg.edited_at && <span style={{ fontSize: 10, opacity: 0.7, marginLeft: 6 }}>(edited)</span>}
         </div>
         <MessageMenu msg={msg} mine={mine} onReply={onReply} onEdit={onEdit} onDelete={onDelete} iconBtn={iconBtn} />
       </div>
       <span style={{ fontSize: 11, color: 'var(--tf-muted)', margin: '2px 4px 0' }}>{timeLabel(msg.created_at)}</span>
+      {mine && seenBy && seenBy.length > 0 && (
+        <span data-testid="seen-by" style={{ fontSize: 11, color: 'var(--color-primary)', margin: '0 4px', maxWidth: 260, textAlign: 'right', overflowWrap: 'anywhere' }}>
+          {direct ? 'Seen' : (() => {
+            const extra = seenBy.length > 4 ? seenBy.length - 3 : 0;
+            const shown = extra && !seenOpen ? seenBy.slice(0, 3) : seenBy;
+            const link = { background: 'none', border: 0, padding: 0, font: 'inherit', color: 'inherit', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer' };
+            return (
+              <>
+                Seen by {shown.join(', ')}
+                {extra > 0 && (
+                  <>
+                    {' '}
+                    <button type="button" style={link} aria-expanded={seenOpen} onClick={() => setSeenOpen((o) => !o)}>
+                      {seenOpen ? 'Show less' : `+${extra} more`}
+                    </button>
+                  </>
+                )}
+              </>
+            );
+          })()}
+        </span>
+      )}
     </div>
   );
 }
@@ -615,6 +763,13 @@ export default function ChatPage() {
   const listRef = useRef(null);
   const stickRef = useRef(true); // true while the reader is at (or near) the bottom of the message list
   const inputRef = useRef(null);
+  // The message box grows with what is typed (up to about 8 lines) and shrinks back after sending.
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [text]);
   const activeRef = useRef(null);
   const pendingRef = useRef([]);
   const recorderRef = useRef(null);
@@ -655,7 +810,7 @@ export default function ChatPage() {
     const [{ data: convs, error: convErr }, { data: counts }] = await Promise.all([
       supabase
         .from('chat_conversations')
-        .select('id, type, name, last_message_at, chat_participants(user_id, role, history_from)')
+        .select('id, type, name, last_message_at, chat_participants(user_id, role, history_from, last_read_at)')
         .order('last_message_at', { ascending: false }),
       supabase.rpc('chat_unread_counts'),
     ]);
@@ -691,6 +846,7 @@ export default function ChatPage() {
     if (!id) return;
     setUnread((u) => (u[id] ? { ...u, [id]: 0 } : u));
     await supabase.rpc('chat_mark_read', { conv: id });
+    window.dispatchEvent(new Event('taskflow:chat-read'));
   }, []);
 
   const clearPending = useCallback(() => {
@@ -727,30 +883,32 @@ export default function ChatPage() {
     markRead(activeId);
   }, [activeId, loadMessages, markRead, clearPending]);
 
+  const bumpConversation = useCallback((msg) => {
+    setConversations((list) => {
+      const next = withBumpedConversation(list, msg);
+      if (!next) loadConversations().catch(() => {});
+      return next || list;
+    });
+  }, [loadConversations]);
+
+  const onMessageInserted = useCallback((msg) => {
+    const own = msg.sender_id === meId;
+    if (msg.conversation_id === activeRef.current) {
+      setMessages((list) => (list.some((m) => m.id === msg.id) ? list : [...list, msg]));
+      if (!own) markRead(msg.conversation_id);
+    } else if (!own && msg.kind !== 'system') {
+      setUnread((u) => ({ ...u, [msg.conversation_id]: (u[msg.conversation_id] || 0) + 1 }));
+    }
+    if (msg.kind === 'system') loadConversations().catch(() => {});
+    bumpConversation(msg);
+  }, [meId, markRead, loadConversations, bumpConversation]);
+
   // Realtime (RLS limits events to what the user may see).
   useEffect(() => {
     if (!meId || import.meta.env.VITE_DISABLE_REALTIME === 'true') return undefined;
     const channel = supabase
       .channel(`taskflow:chat:${Math.random().toString(36).slice(2)}`)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages' }, ({ new: msg }) => {
-        const own = msg.sender_id === meId;
-        if (msg.conversation_id === activeRef.current) {
-          setMessages((list) => (list.some((m) => m.id === msg.id) ? list : [...list, msg]));
-          if (!own) markRead(msg.conversation_id);
-        } else if (!own && msg.kind !== 'system') {
-          setUnread((u) => ({ ...u, [msg.conversation_id]: (u[msg.conversation_id] || 0) + 1 }));
-        }
-        if (msg.kind === 'system') loadConversations().catch(() => {});
-        setConversations((list) => {
-          if (!list.some((c) => c.id === msg.conversation_id)) {
-            loadConversations().catch(() => {});
-            return list;
-          }
-          return list
-            .map((c) => (c.id === msg.conversation_id ? { ...c, last_message_at: msg.created_at } : c))
-            .sort((a, b) => new Date(b.last_message_at) - new Date(a.last_message_at));
-        });
-      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages' }, ({ new: msg }) => onMessageInserted(msg))
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'chat_messages' }, ({ new: msg }) => {
         setMessages((list) => list.map((m) => (m.id === msg.id ? { ...m, ...msg } : m)));
       })
@@ -762,7 +920,7 @@ export default function ChatPage() {
       })
       .subscribe();
     return () => { supabase.removeChannel(channel); };
-  }, [meId, markRead, loadConversations]);
+  }, [meId, onMessageInserted, loadConversations]);
 
   useLiveRefresh(useCallback(() => {
     loadMessages(activeRef.current);
@@ -802,6 +960,17 @@ export default function ChatPage() {
   }, []);
 
   const active = conversations.find((c) => c.id === activeId);
+
+  // Read receipts: names of the people who have opened the conversation since your latest message, shown under it.
+  const seenByMessage = useMemo(() => {
+    if (!active || !meId) return {};
+    const lastMine = [...messages].reverse().find((m) => m.sender_id === meId && m.kind !== 'system');
+    if (!lastMine) return {};
+    const readers = (active.chat_participants || [])
+      .filter((p) => p.user_id !== meId && p.last_read_at && new Date(p.last_read_at) >= new Date(lastMine.created_at))
+      .map((p) => nameOf(p.user_id));
+    return readers.length ? { [lastMine.id]: readers } : {};
+  }, [active, messages, meId, nameOf]);
   const peerIdOf = useCallback((conv) => conv?.chat_participants?.find((p) => p.user_id !== meId)?.user_id, [meId]);
   const titleOf = useCallback((conv) => {
     if (!conv) return '';
@@ -850,6 +1019,7 @@ export default function ChatPage() {
       .select(MSG_COLS)
       .single();
     if (sendErr) { setError(sendErr.message); return null; }
+    api.post('/notifications/chat-message', { message_id: data.id }).catch(() => {}); // push to the other people in this chat
     setMessages((list) => (list.some((m) => m.id === data.id) ? list : [...list, data]));
     return data;
   }
@@ -871,7 +1041,8 @@ export default function ChatPage() {
   async function send(event) {
     event?.preventDefault();
     if (sending || !activeId) return;
-    const body = text.trim();
+    // Keep the first line's indentation (code), drop only blank lines and spaces around the message.
+    const body = autoFenceCode(text.replace(/^(\s*\n)+/, '').trimEnd());
     stickRef.current = true; // sending always brings you to the newest message
     setError('');
 
@@ -1241,7 +1412,7 @@ export default function ChatPage() {
         }}
       >
         {dropActive && (
-          <div style={{ position: 'absolute', inset: 0, zIndex: 20, display: 'grid', placeItems: 'center', background: 'rgba(86,69,212,0.12)', border: '2px dashed var(--color-primary)', borderRadius: 14, color: 'var(--color-primary)', fontWeight: 600, pointerEvents: 'none' }}>
+          <div style={{ position: 'absolute', inset: 0, zIndex: 20, display: 'grid', placeItems: 'center', background: 'rgba(86, 69, 212,0.12)', border: '2px dashed var(--color-primary)', borderRadius: 14, color: 'var(--color-primary)', fontWeight: 600, pointerEvents: 'none' }}>
             Drop files to preview &amp; send
           </div>
         )}
@@ -1306,6 +1477,8 @@ export default function ChatPage() {
                 onEdit={startEdit}
                 onDelete={removeMessage}
                 onJumpTo={jumpTo}
+                seenBy={seenByMessage[m.id] || null}
+                direct={active?.type === 'direct'}
               />
             );
           })}
@@ -1395,21 +1568,28 @@ export default function ChatPage() {
               <button type="button" className="btn btn-ghost btn-sm btn-icon tf-chat-icon-btn" aria-label="Record voice message" title="Record voice message" disabled={composerDisabled || sending || !!editingId} onClick={startRecording}>
                 <Mic size={16} />
               </button>
-              <input
+              <textarea
                 ref={inputRef}
+                rows={1}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') {
                     if (editingId) cancelEdit();
                     else if (replyTo) setReplyTo(null);
+                    return;
+                  }
+                  // Enter sends and Shift+Enter starts a new line, like WhatsApp Web. On a phone Enter is a new line (the Send button sends).
+                  const touchKeyboard = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !touchKeyboard) {
+                    e.preventDefault();
+                    e.currentTarget.form?.requestSubmit();
                   }
                 }}
                 placeholder={pending.length ? 'Add a caption…' : active?.type === 'direct' ? `Message ${titleOf(active)}` : 'Message — or type /name for a private chat'}
                 aria-label="Message"
-                maxLength={4000}
                 disabled={composerDisabled}
-                style={{ ...fieldStyle, flex: 1, width: 'auto', minWidth: 0, padding: '10px 14px', borderRadius: 12 }}
+                style={{ ...fieldStyle, flex: 1, width: 'auto', minWidth: 0, padding: '10px 14px', borderRadius: 12, resize: 'none', lineHeight: 1.4, maxHeight: 160, overflowY: 'auto', tabSize: 2 }}
               />
               <button
                 type="submit"

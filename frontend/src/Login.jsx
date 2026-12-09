@@ -1,43 +1,73 @@
 import React, { useState } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
-import { Eye, EyeOff, Zap, ArrowLeft } from 'lucide-react';
+import { KeyRound, Mail, User } from 'lucide-react';
 import { useAuth } from './AuthContext';
+import { getRememberMe, getRememberedEmail, rememberEmail, setRememberMe, touchSession } from './rememberMe';
 
-function GoogleIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
-      <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3c-1.6 4.7-6.1 8-11.3 8-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.1 8 3l5.7-5.7C34.1 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.2-.1-2.3-.4-3.5z" />
-      <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.1 8 3l5.7-5.7C34.1 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
-      <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2c-2 1.5-4.6 2.4-7.2 2.4-5.2 0-9.6-3.3-11.2-8l-6.5 5C9.6 39.6 16.2 44 24 44z" />
-      <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.1-4.1 5.4l6.2 5.2C39.9 35.7 44 30.5 44 24c0-1.2-.1-2.3-.4-3.5z" />
-    </svg>
-  );
+// The sign-in and sign-up screens: a dark window on a blue gradient, an illustration on the left and the form on the right.
+const AUTH_VARS = {
+  '--tf-text': '#f4f7ff',
+  '--tf-muted': '#8a93a8',
+  '--color-primary': '#8b5cf6',
+};
+
+const AUTH_CSS = `
+.auth-page{min-height:100vh;padding:34px;display:flex;background:radial-gradient(90% 55% at 50% -10%,rgba(139,92,246,.16) 0%,rgba(139,92,246,0) 62%),radial-gradient(55% 40% at 100% 100%,rgba(139,92,246,.10) 0%,rgba(139,92,246,0) 70%),#030303}
+.auth-window{position:relative;overflow:hidden;flex:1;min-height:calc(100vh - 68px);border-radius:34px;background:#070707;border:1px solid rgba(255,255,255,.12);box-shadow:0 40px 110px -40px rgba(139,92,246,.35)}
+.auth-glow{position:absolute;inset:0;background:radial-gradient(55% 60% at 100% 0%,rgba(139,92,246,.14) 0%,rgba(5,5,5,0) 70%),radial-gradient(40% 40% at 0% 100%,rgba(255,255,255,.04) 0%,rgba(5,5,5,0) 70%);pointer-events:none}
+.auth-ring{position:absolute;left:-90px;bottom:-190px;width:420px;height:420px;border-radius:50%;background:rgba(255,255,255,.035);pointer-events:none}
+.auth-logo{position:absolute;z-index:2;left:30px;top:26px;display:inline-flex;align-items:center;gap:10px;color:#fff;text-decoration:none;font-family:var(--font-display);font-size:21px;font-weight:600;letter-spacing:-.01em}
+.auth-logo-mark{display:block;width:36px;height:36px;border-radius:10px}
+.auth-grid{position:relative;z-index:1;min-height:calc(100vh - 68px);display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;align-items:center;padding:84px 24px 56px}
+.auth-form{justify-self:center;width:min(100%,380px)}
+.auth-form h1{margin:0 0 8px;font-family:var(--font-display);font-size:25px;font-weight:500;letter-spacing:-.02em;color:#fff}
+.auth-sub{margin:0 0 24px;font-size:14px;color:#6f7a90;line-height:1.5}
+.auth-field{display:flex;align-items:center;gap:12px;height:48px;padding:0 16px;border-radius:9px;border:1px solid rgba(255,255,255,.2);background:transparent;color:#fff;cursor:text;transition:border-color .15s}
+.auth-field:focus-within{border-color:#8b5cf6;box-shadow:0 0 0 3px rgba(139,92,246,.22)}
+.auth-field svg{flex:none;color:#fff}
+.auth-field input{flex:1;min-width:0;background:transparent;border:0;outline:0;color:#fff;font:inherit;font-size:14px;font-weight:600}
+.auth-field input::placeholder{color:#8f98ad;font-weight:500}
+.auth-show{flex:none;background:none;border:0;color:#fff;font:inherit;font-size:12px;font-weight:600;cursor:pointer;padding:4px}
+.auth-check{display:flex;align-items:center;gap:10px;font-size:12px;color:#d6dcef;cursor:pointer}
+.auth-check input{width:18px;height:18px;accent-color:#8b5cf6;flex:none;cursor:pointer}
+.auth-check a{color:#fff;text-decoration:underline}
+.auth-submit{display:flex;align-items:center;justify-content:center;height:46px;margin-top:6px;border:0;border-radius:7px;background:#8b5cf6;color:#fff;font:inherit;font-size:14px;font-weight:600;cursor:pointer;transition:background .15s,box-shadow .15s;box-shadow:0 12px 28px -12px rgba(139,92,246,.75)}
+.auth-submit:hover:not(:disabled){background:#9d7bff}
+.auth-submit:disabled{opacity:.6;cursor:default}
+.auth-switch{margin:22px 0 0;text-align:center;font-size:13px;color:#6f7a90}
+.auth-switch button{background:none;border:0;padding:0;color:#a58bff;font:inherit;font-weight:700;cursor:pointer}
+@media (max-width:900px){
+  .auth-page{padding:14px}
+  .auth-window{border-radius:26px;min-height:calc(100vh - 28px)}
+  .auth-grid{min-height:0;padding:84px 20px 40px}
+}
+`;
+
+/** Turn a failed request into something a person can act on (axios only says "status code 401"). */
+function friendlyError(err) {
+  const status = err?.response?.status;
+  const fromServer = err?.response?.data?.error;
+  if (status === 401) return 'Incorrect email or password. Please check them and try again.';
+  if (status === 429) return 'Too many attempts. Please wait a minute and try again.';
+  if (typeof fromServer === 'string' && fromServer) return fromServer;
+  if (err?.code === 'ERR_NETWORK') return 'Could not reach the server. Check your internet connection and try again.';
+  return err?.message || 'Something went wrong';
 }
 
 export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { signIn, signUp, signInWithGoogle } = useAuth();
-  const [googleLoading, setGoogleLoading] = useState(false);
-
-  async function handleGoogle() {
-    setError('');
-    setGoogleLoading(true);
-    try {
-      await signInWithGoogle();   // full-page redirect to Google
-    } catch (err) {
-      setError(err.message || 'Google sign-in is unavailable right now');
-      setGoogleLoading(false);
-    }
-  }
+  const { signIn, signUp } = useAuth();
 
   const initialMode =
     new URLSearchParams(location.search).get('mode') === 'signup' ? 'signup' : 'signin';
   const [mode, setMode] = useState(initialMode);
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() => getRememberedEmail());
+  const [remember, setRemember] = useState(() => getRememberMe());
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
+  const [agree, setAgree] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -47,195 +77,114 @@ export default function Login() {
     setLoading(true);
     try {
       if (mode === 'signin') {
+        // Signing in keeps you signed in for a week (there is no tick box on this form). An old "don't remember me" choice
+        // from the sign-up form must not turn into signing in again every time the browser is closed.
+        setRememberMe(true);
         await signIn(email, password);
+        touchSession();
+        rememberEmail(email, true);
       } else {
         if (!name.trim()) {
           setError('Full name is required');
           setLoading(false);
           return;
         }
+        setRememberMe(remember);
         await signUp(email, password, name.trim(), 'admin');
+        rememberEmail(email, remember);
       }
-      navigate('/app');
+      // Back to where the person came from (e.g. the pricing page) when it is a path inside this site.
+      const next = new URLSearchParams(location.search).get('next');
+      navigate(next && /^\/(?![/\\])/.test(next) ? next : '/app');
     } catch (err) {
-      setError(err.message || 'Something went wrong');
+      setError(friendlyError(err));
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <div style={{ minHeight: '100vh', background: 'var(--tf-page)', display: 'flex', flexDirection: 'column' }}>
-      <div
-        className="tf-subnav"
-        style={{
-          position: 'sticky',
-          top: 0,
-          zIndex: 10,
-          minHeight: 52,
-          display: 'grid',
-          gridTemplateColumns: '1fr auto 1fr',
-          alignItems: 'center',
-          width: '100%',
-        }}
-      >
-        <Link
-          to="/"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            textDecoration: 'none',
-            color: 'var(--color-primary)',
-            fontSize: 17,
-            justifySelf: 'start',
-          }}
-        >
-          <ArrowLeft size={17} strokeWidth={1.8} /> Back
+    <div className="auth-page" style={{ ...AUTH_VARS, color: 'var(--tf-text)' }}>
+      <style>{AUTH_CSS}</style>
+      <div className="auth-window">
+        <div className="auth-glow" aria-hidden="true" />
+        <div className="auth-ring" aria-hidden="true" />
+
+        <Link to="/" className="auth-logo" aria-label="TaskFlow home">
+          <img className="auth-logo-mark" src="/logo-mark.png" alt="" width="36" height="36" />
+          <span>TaskFlow</span>
         </Link>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifySelf: 'center' }}>
-          <Zap size={18} color="var(--tf-text)" strokeWidth={2} />
-          <span style={{ fontFamily: 'var(--font-display)', fontSize: 21, fontWeight: 600, letterSpacing: '-0.02em', color: 'var(--tf-text)' }}>
-            TaskFlow
-          </span>
-        </div>
-        <div />
-      </div>
 
-      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '48px 20px' }}>
-        <div
-          className="login-card"
-          style={{
-            width: '100%',
-            maxWidth: 400,
-            background: 'var(--tf-panel)',
-            border: '1px solid var(--tf-border)',
-            borderRadius: 18,
-            padding: '32px 28px',
-          }}
-        >
-          <div style={{ marginBottom: 28 }}>
-            <h1 style={{ fontSize: 28, fontWeight: 600, color: 'var(--tf-text)', letterSpacing: '-0.02em', marginBottom: 8, fontFamily: 'var(--font-display)' }}>
-              {mode === 'signin' ? 'Welcome back' : 'Create an account'}
-            </h1>
-            <p style={{ fontSize: 17, color: 'var(--tf-muted)', lineHeight: 1.47 }}>
-              {mode === 'signin' ? 'Sign in to your TaskFlow workspace' : 'Set up your account to get started'}
+        <div className="auth-grid">
+          <div className="auth-form">
+            <h1>{mode === 'signup' ? 'Create your account' : 'Welcome back'}</h1>
+            <p className="auth-sub">
+              {mode === 'signup' ? 'Plan, assign and approve work with your team.' : 'Sign in to continue to your workspace.'}
             </p>
-          </div>
 
-          <div
-            style={{
-              display: 'flex',
-              background: 'var(--tf-pearl)',
-              border: '1px solid var(--tf-border)',
-              borderRadius: 11,
-              padding: 4,
-              marginBottom: 24,
-            }}
-          >
-            {['signin', 'signup'].map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => {
-                  setMode(m);
-                  setError('');
-                }}
-                style={{
-                  flex: 1,
-                  padding: '10px 0',
-                  border: 'none',
-                  cursor: 'pointer',
-                  borderRadius: 8,
-                  fontSize: 15,
-                  fontWeight: 600,
-                  fontFamily: 'inherit',
-                  transition: 'background 120ms ease, color 120ms ease',
-                  background: mode === m ? 'var(--tf-panel)' : 'transparent',
-                  color: mode === m ? 'var(--tf-text)' : 'var(--tf-muted)',
-                  boxShadow: mode === m ? '0 1px 2px rgba(0,0,0,0.06)' : 'none',
-                }}
-              >
-                {m === 'signin' ? 'Sign In' : 'Sign Up'}
-              </button>
-            ))}
-          </div>
-
-          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            {mode === 'signup' && (
-              <div className="form-group">
-                <label className="form-label">Full Name</label>
-                <input className="input" type="text" placeholder="Jane Smith" value={name} onChange={(e) => setName(e.target.value)} required />
-              </div>
-            )}
-            <div className="form-group">
-              <label className="form-label">Email</label>
-              <input className="input" type="email" placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} required />
-            </div>
-            <div className="form-group">
-              <label className="form-label">Password</label>
-              <div style={{ position: 'relative' }}>
+            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {mode === 'signup' && (
+                <label className="auth-field">
+                  <User size={17} />
+                  <input type="text" placeholder="Full name" aria-label="Full name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required />
+                </label>
+              )}
+              <label className="auth-field">
+                <Mail size={17} />
+                <input type="email" placeholder="you@company.com" aria-label="Email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
+              </label>
+              <label className="auth-field">
+                <KeyRound size={17} />
                 <input
-                  className="input"
                   type={showPw ? 'text' : 'password'}
-                  placeholder="••••••••"
-                  style={{ paddingRight: 44 }}
+                  placeholder="Password"
+                  aria-label="Password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
+                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
                   required
                 />
-                <button
-                  type="button"
-                  onClick={() => setShowPw(!showPw)}
-                  style={{
-                    position: 'absolute',
-                    right: 12,
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    background: 'none',
-                    border: 'none',
-                    cursor: 'pointer',
-                    color: 'var(--tf-muted)',
-                    display: 'flex',
-                    padding: 4,
-                  }}
-                  aria-label={showPw ? 'Hide password' : 'Show password'}
-                >
-                  {showPw ? <EyeOff size={18} strokeWidth={1.8} /> : <Eye size={18} strokeWidth={1.8} />}
+                <button type="button" className="auth-show" onClick={() => setShowPw(!showPw)} aria-label={showPw ? 'Hide password' : 'Show password'}>
+                  {showPw ? 'Hide' : 'Show'}
                 </button>
-              </div>
-            </div>
+              </label>
 
-            {error && <div className="form-error">{error}</div>}
+              {mode === 'signup' && (
+                <label className="auth-check">
+                  <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+                  <span>Remember me</span>
+                </label>
+              )}
 
-            <button className="btn btn-primary btn-lg" type="submit" disabled={loading} style={{ marginTop: 4, justifyContent: 'center', width: '100%' }}>
-              {loading ? <span className="spinner" /> : mode === 'signin' ? 'Sign In' : 'Create Account'}
-            </button>
-          </form>
+              {mode === 'signup' && (
+                <label className="auth-check">
+                  <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} required />
+                  <span>
+                    I agree to the <Link to="/terms" target="_blank" rel="noreferrer">Terms &amp; Conditions</Link>
+                  </span>
+                </label>
+              )}
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '20px 0 16px' }}>
-            <div style={{ flex: 1, height: 1, background: 'var(--tf-border)' }} />
-            <span style={{ fontSize: 12, color: 'var(--tf-muted)' }}>or</span>
-            <div style={{ flex: 1, height: 1, background: 'var(--tf-border)' }} />
+              {error && <div className="form-error" role="alert">{error}</div>}
+
+              <button className="auth-submit" type="submit" disabled={loading}>
+                {loading ? <span className="spinner" /> : mode === 'signup' ? 'Create my account' : 'Sign in'}
+              </button>
+            </form>
+
+            <p className="auth-switch">
+              {mode === 'signup' ? 'Already have an account? ' : 'New to TaskFlow? '}
+              <button
+                type="button"
+                onClick={() => {
+                  setMode(mode === 'signup' ? 'signin' : 'signup');
+                  setError('');
+                }}
+              >
+                {mode === 'signup' ? 'Sign In' : 'Create an account'}
+              </button>
+            </p>
           </div>
-
-          <button
-            type="button"
-            className="btn btn-lg"
-            disabled={loading || googleLoading}
-            onClick={handleGoogle}
-            style={{
-              width: '100%', justifyContent: 'center', gap: 10,
-              background: 'var(--tf-panel)', border: '1px solid var(--tf-border)', color: 'var(--tf-text)',
-            }}
-          >
-            {googleLoading ? <span className="spinner" style={{ width: 16, height: 16 }} /> : <GoogleIcon />}
-            {googleLoading ? 'Redirecting…' : 'Continue with Google'}
-          </button>
-
-          <p style={{ marginTop: 24, fontSize: 12, color: 'var(--tf-muted)', textAlign: 'center', lineHeight: 1.43 }}>
-            By continuing, you agree to TaskFlow&apos;s terms of service and privacy policy.
-          </p>
         </div>
       </div>
     </div>

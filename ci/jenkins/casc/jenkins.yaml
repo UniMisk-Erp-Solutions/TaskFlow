@@ -9,7 +9,7 @@
 #     controller's files or credential store, and no route to the gate.
 #   * Signing and GitHub statuses are done by the separate gate container (ci/gate-service), which re-verifies every build.
 jenkins:
-  systemMessage: "TaskFlow CI — configured as code (ci/jenkins). Changes made in the UI are lost on restart."
+  systemMessage: "UniMisk CI — configured as code (ci/jenkins). Changes made in the UI are lost on restart."
   numExecutors: 0            # the controller never executes branch code
   globalNodeProperties:
     - envVars:
@@ -26,16 +26,143 @@ jenkins:
       users:
         - id: "admin"
           password: "${JENKINS_ADMIN_PASSWORD}"
+        - id: "developer"     # read-only: see jobs, stages and logs; cannot build, configure or see credentials
+          password: "${trim:${readFile:${DEVELOPER_PASSWORD_FILE}}}"
+        # >>> generated:users (from ci/projects.json: do not edit by hand)
+        - id: "naveena246"      # branch developer: sees only their own branches (roleBased below)
+          password: "${trim:${readFile:${DEV_USERS_PASSWORD_FILE}}}"
+        - id: "salomi2810"      # branch developer: sees only their own branches (roleBased below)
+          password: "${trim:${readFile:${DEV_USERS_PASSWORD_FILE}}}"
+        - id: "lakshyabyteo"      # branch developer: sees only their own branches (roleBased below)
+          password: "${trim:${readFile:${DEV_USERS_PASSWORD_FILE}}}"
+        - id: "nikunjbyteo"      # branch developer: sees only their own branches (roleBased below)
+          password: "${trim:${readFile:${DEV_USERS_PASSWORD_FILE}}}"
+        - id: "jacktechie"      # branch developer: sees only their own branches (roleBased below)
+          password: "${trim:${readFile:${DEV_USERS_PASSWORD_FILE}}}"
+        - id: "preet1249"      # branch developer: sees only their own branches (roleBased below)
+          password: "${trim:${readFile:${DEV_USERS_PASSWORD_FILE}}}"
+        - id: "priyanshubyte"      # branch developer: sees only their own branches (roleBased below)
+          password: "${trim:${readFile:${DEV_USERS_PASSWORD_FILE}}}"
+        # <<< generated:users
+        - id: "unimisk-erp-solutions"      # ADMIN (organisation account): its own password file, never the shared developer password
+          password: "${trim:${readFile:${UNIMISK_ADMIN_PASSWORD_FILE}}}"
         - id: "gate"          # read jobs + start builds, nothing else (used by the gate container)
           password: "${trim:${readFile:${GATE_JENKINS_PASSWORD_FILE}}}"
   authorizationStrategy:
-    globalMatrix:
-      permissions:
-        - "USER:Overall/Administer:admin"
-        - "GROUP:Overall/Read:authenticated"
-        - "USER:Job/Read:gate"
-        - "USER:Job/Discover:gate"
-        - "USER:Job/Build:gate"
+    # Role Strategy: every branch developer sees ONLY the jobs of branches that start with their GitHub username (or the
+    # short form the team already uses, e.g. naveena/...). The job name of a branch is "taskflow/<branch with / as %2F>".
+    # Patterns are case-insensitive. Anything that matches no role is invisible to that user.
+    roleBased:
+      roles:
+        global:
+          - name: "admin"
+            description: "Full control"
+            permissions: ["Overall/Administer"]
+            entries:
+              # >>> generated:admins (from ci/projects.json: do not edit by hand)
+              - user: "admin"
+              - user: "unimisk-erp-solutions"
+              # <<< generated:admins
+          - name: "authenticated"
+            description: "Every logged-in user may open the UI; what they see is decided by the item roles"
+            permissions: ["Overall/Read", "View/Read"]
+            entries:
+              - group: "authenticated"
+        items:
+          - name: "gate"
+            description: "The gate container: read jobs and start builds, nothing else"
+            pattern: ".*"
+            permissions: ["Job/Read", "Job/Discover", "Job/Build"]
+            entries:
+              - user: "gate"
+          - name: "read-only-all"
+            description: "Shared read-only login that sees every job (kept for the team lead; not a branch developer)"
+            pattern: ".*"
+            permissions: ["Job/Read", "Job/Discover"]
+            entries:
+              - user: "developer"
+          # >>> generated:roles (from ci/projects.json: do not edit by hand)
+          - name: "folder-taskflow"
+            description: "The TaskFlow folder itself, so a developer can open it; it lists only the children they may read"
+            pattern: "^taskflow$"
+            permissions: ["Job/Read", "Job/Discover"]
+            entries:
+              - user: "naveena246"
+              - user: "salomi2810"
+              - user: "lakshyabyteo"
+              - user: "nikunjbyteo"
+              - user: "jacktechie"
+              - user: "preet1249"
+              - user: "priyanshubyte"
+          - name: "branches-taskflow-naveena246"
+            description: "Branches of naveena246 in TaskFlow"
+            pattern: "(?i)^taskflow/(naveena246|naveena)(%2F|/).*$"
+            permissions: ["Job/Read", "Job/Discover"]
+            entries:
+              - user: "naveena246"
+          - name: "branches-taskflow-salomi2810"
+            description: "Branches of salomi2810 in TaskFlow"
+            pattern: "(?i)^taskflow/(salomi2810|salomi)(%2F|/).*$"
+            permissions: ["Job/Read", "Job/Discover"]
+            entries:
+              - user: "salomi2810"
+          - name: "branches-taskflow-lakshyabyteo"
+            description: "Branches of lakshyabyteo in TaskFlow"
+            pattern: "(?i)^taskflow/(lakshyabyteo|lakshya)(%2F|/).*$"
+            permissions: ["Job/Read", "Job/Discover"]
+            entries:
+              - user: "lakshyabyteo"
+          - name: "branches-taskflow-nikunjbyteo"
+            description: "Branches of nikunjbyteo in TaskFlow"
+            pattern: "(?i)^taskflow/(nikunjbyteo|nikunj)(%2F|/).*$"
+            permissions: ["Job/Read", "Job/Discover"]
+            entries:
+              - user: "nikunjbyteo"
+          - name: "branches-taskflow-jacktechie"
+            description: "Branches of jacktechie in TaskFlow"
+            pattern: "(?i)^taskflow/(jacktechie)(%2F|/).*$"
+            permissions: ["Job/Read", "Job/Discover"]
+            entries:
+              - user: "jacktechie"
+          - name: "branches-taskflow-preet1249"
+            description: "Branches of preet1249 in TaskFlow"
+            pattern: "(?i)^taskflow/(preet1249|preet)(%2F|/).*$"
+            permissions: ["Job/Read", "Job/Discover"]
+            entries:
+              - user: "preet1249"
+          - name: "branches-taskflow-priyanshubyte"
+            description: "Branches of priyanshubyte in TaskFlow"
+            pattern: "(?i)^taskflow/(priyanshubyte|priyanshu)(%2F|/).*$"
+            permissions: ["Job/Read", "Job/Discover"]
+            entries:
+              - user: "priyanshubyte"
+          - name: "folder-ops-central"
+            description: "The OP Central folder itself, so a developer can open it; it lists only the children they may read"
+            pattern: "^ops-central$"
+            permissions: ["Job/Read", "Job/Discover"]
+            entries:
+              - user: "nikunjbyteo"
+              - user: "naveena246"
+              - user: "priyanshubyte"
+          - name: "branches-ops-central-nikunjbyteo"
+            description: "Branches of nikunjbyteo in OP Central"
+            pattern: "(?i)^ops-central/(nikunjbyteo|nikunj)(%2F|/).*$"
+            permissions: ["Job/Read", "Job/Discover"]
+            entries:
+              - user: "nikunjbyteo"
+          - name: "branches-ops-central-naveena246"
+            description: "Branches of naveena246 in OP Central"
+            pattern: "(?i)^ops-central/(naveena246|naveena)(%2F|/).*$"
+            permissions: ["Job/Read", "Job/Discover"]
+            entries:
+              - user: "naveena246"
+          - name: "branches-ops-central-priyanshubyte"
+            description: "Branches of priyanshubyte in OP Central"
+            pattern: "(?i)^ops-central/(priyanshubyte|priyanshu)(%2F|/).*$"
+            permissions: ["Job/Read", "Job/Discover"]
+            entries:
+              - user: "priyanshubyte"
+          # <<< generated:roles
   crumbIssuer: "standard"
   remotingSecurity:
     enabled: true
@@ -61,8 +188,15 @@ unclassified:
     url: "${JENKINS_URL}"
   globalConfigFiles:
     configs:
+      # >>> generated:configfiles (from ci/projects.json: do not edit by hand)
       - custom:
           id: "taskflow-central-jenkinsfile"
           name: "TaskFlow central Jenkinsfile"
           comment: "Used for every branch without its own Jenkinsfile. Identical to the repository Jenkinsfile (enforced by a test)."
           content: "${readFile:/usr/share/jenkins/ref/casc/Jenkinsfile.central}"
+      - custom:
+          id: "ops-central-central-jenkinsfile"
+          name: "OP Central central Jenkinsfile"
+          comment: "Used for every branch without its own Jenkinsfile. Identical to the repository Jenkinsfile (enforced by a test)."
+          content: "${readFile:/usr/share/jenkins/ref/casc/projects/ops-central/Jenkinsfile}"
+      # <<< generated:configfiles

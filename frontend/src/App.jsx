@@ -1,9 +1,13 @@
 import React, { lazy, Suspense, useState } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, Link, useParams } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Link, useParams, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './AuthContext';
+import { BillingProvider } from './BillingContext';
+import SubscriptionGate from './components/SubscriptionGate';
 import { ThemeProvider } from './ThemeContext';
 import Seo, { NoIndex } from './seo/Seo';
 import { LANDING_PAGES, BLOG_POSTS } from './seo/seoPages.js';
+import { LEGAL_PAGES } from './landing/lib/legalPages.js';
+import { ALL_FAQS } from './seo/faqContent.js';
 
 // The app screens are big (dashboards, charts, whiteboard). They load only when someone opens them, so the public pages stay light.
 const Login = lazy(() => import('./Login'));
@@ -21,6 +25,9 @@ import PushPrompt from './components/PushPrompt';
 import { Navbar as MarketingNavbar } from './landing/components/layout/Navbar';
 import { Footer as MarketingFooter } from './landing/components/layout/Footer';
 import ScrollToTop from './landing/components/layout/ScrollToTop';
+import SceneBackdrop from './landing/components/SceneBackdrop';
+import { SceneContext } from './landing/lib/sceneContext';
+import { HOME_DARK_VARS } from './landing/lib/homeDark';
 import Home from './landing/pages/Home';
 const Features = lazy(() => import('./landing/pages/Features'));
 const Pricing = lazy(() => import('./landing/pages/Pricing'));
@@ -28,23 +35,44 @@ const About = lazy(() => import('./landing/pages/About'));
 const Contact = lazy(() => import('./landing/pages/Contact'));
 const Security = lazy(() => import('./landing/pages/Security'));
 const Privacy = lazy(() => import('./landing/pages/Privacy'));
+const LegalPage = lazy(() => import('./landing/pages/LegalPage'));
 const Terms = lazy(() => import('./landing/pages/Terms'));
 const Docs = lazy(() => import('./landing/pages/Docs'));
+const Faq = lazy(() => import('./landing/pages/Faq'));
+const FaqQuestion = lazy(() => import('./landing/pages/FaqQuestion'));
 const SeoLanding = lazy(() => import('./landing/pages/SeoLanding'));
 const BlogIndex = lazy(() => import('./landing/pages/Blog').then((m) => ({ default: m.BlogIndex })));
 const BlogPost = lazy(() => import('./landing/pages/Blog'));
 const NotFound = lazy(() => import('./landing/pages/NotFound'));
 
+/**
+ * Every public page shares this dark shell: a 3D scene that flies forward as the page scrolls (glowing rings on the home
+ * page only), glass-style boxes (see `.tf-site` in index.css) and the floating navbar.
+ */
 function MarketingLayout({ children, seo }) {
+  const { pathname } = useLocation();
+  const [sceneReady, setSceneReady] = useState(false);
+  const sceneState = React.useMemo(() => ({ ready: sceneReady, setReady: setSceneReady }), [sceneReady]);
   return (
-    <div className="flex flex-col min-h-screen bg-[var(--background)] text-[var(--foreground)]">
-      {seo && <Seo path={seo} />}
-      <ScrollToTop />
-      <MarketingNavbar />
-      <main className="flex-grow">{children}</main>
-      <MarketingFooter />
-    </div>
+    <SceneContext.Provider value={sceneState}>
+      <div className="tf-site flex flex-col min-h-screen bg-[var(--background)] text-[var(--foreground)]" style={HOME_DARK_VARS}>
+        {seo && <Seo path={seo} />}
+        <ScrollToTop />
+        <MarketingNavbar />
+        {/* The scene is sticky inside this box, so it stops where the footer starts. */}
+        <div className="flex-grow" style={{ position: 'relative', minHeight: '100vh' }}>
+          <SceneBackdrop rings={pathname === '/'} />
+          <main style={{ position: 'relative', zIndex: 1, marginTop: '-100vh' }}>{children}</main>
+        </div>
+        <MarketingFooter />
+      </div>
+    </SceneContext.Provider>
   );
+}
+
+function FaqQuestionRoute() {
+  const { slug } = useParams();
+  return ALL_FAQS.some((f) => f.slug === slug) ? <FaqQuestion slug={slug} /> : <NotFound />;
 }
 
 function BlogPostRoute() {
@@ -133,9 +161,10 @@ function RoleRouter() {
   if (gate) return gate;
 
   const userRole = profile?.role;
-  if (userRole === 'admin') return <Navigate to="/admin" replace />;
-  if (userRole === 'manager') return <Navigate to="/manager" replace />;
-  return <Navigate to="/dashboard" replace />;
+  const base = userRole === 'admin' ? '/admin' : userRole === 'manager' ? '/manager' : '/dashboard';
+  // Push notifications open /app?open=chat so each role lands on its own chat tab.
+  const open = new URLSearchParams(window.location.search).get('open');
+  return <Navigate to={open === 'chat' ? base + '/chat' : base} replace />;
 }
 
 function ProtectedAdmin({ children }) {
@@ -183,6 +212,7 @@ export default function App() {
     <ThemeProvider>
       <BrowserRouter>
         <AuthProvider>
+          <BillingProvider>
           <Suspense fallback={<FullLoader />}>
           <Routes>
             {/* Marketing / public surfaces. */}
@@ -195,7 +225,12 @@ export default function App() {
             <Route path="/security"  element={<MarketingLayout seo="/security"><Security /></MarketingLayout>} />
             <Route path="/privacy"   element={<MarketingLayout seo="/privacy"><Privacy /></MarketingLayout>} />
             <Route path="/terms"     element={<MarketingLayout seo="/terms"><Terms /></MarketingLayout>} />
+            {LEGAL_PAGES.map((page) => (
+              <Route key={page.path} path={page.path} element={<MarketingLayout seo={page.path}><LegalPage path={page.path} /></MarketingLayout>} />
+            ))}
             <Route path="/docs"      element={<MarketingLayout seo="/docs"><Docs /></MarketingLayout>} />
+            <Route path="/faq"       element={<MarketingLayout seo="/faq"><Faq /></MarketingLayout>} />
+            <Route path="/faq/:slug" element={<MarketingLayout><FaqQuestionRoute /></MarketingLayout>} />
             {LANDING_PAGES.map((page) => (
               <Route key={page.path} path={page.path} element={<MarketingLayout><SeoLanding path={page.path} /></MarketingLayout>} />
             ))}
@@ -219,6 +254,8 @@ export default function App() {
           </Suspense>
           <PwaPrompt />
           <PushPrompt />
+          <SubscriptionGate />
+          </BillingProvider>
         </AuthProvider>
       </BrowserRouter>
     </ThemeProvider>

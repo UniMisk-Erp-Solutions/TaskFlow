@@ -3,7 +3,6 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Plus, Sparkles, Send, RefreshCw, Upload } from 'lucide-react';
 import CsvImportModal from './components/CsvImportModal';
 import { useAuth } from './AuthContext';
-import { ThemeToggle } from './ThemeContext';
 import { useTasks } from './useTasks';
 import { useMeetings } from './useMeetings';
 import { useRealtime, useLiveRefresh } from './useRealtime';
@@ -279,7 +278,7 @@ export default function AdminDashboard() {
   }
 
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', background: 'var(--tf-page)' }}>
+    <div className="tf-app-shell" style={{ display: 'flex', minHeight: '100vh' }}>
       <Sidebar active={page} onNav={navigateToPage} />
 
       <main style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
@@ -374,7 +373,6 @@ export default function AdminDashboard() {
             <button type="button" className={`btn btn-ghost btn-sm btn-icon${refreshing ? ' tf-refresh-spin' : ''}`} onClick={refreshAll} disabled={refreshing} aria-label="Refresh" title="Refresh this page">
               <RefreshCw size={18} strokeWidth={2} />
             </button>
-            <ThemeToggle size={16} />
           </div>
         </div>
 
@@ -406,13 +404,13 @@ export default function AdminDashboard() {
             </button>
             )}
             {page !== 'meetings' && (
-              <button className="btn btn-primary btn-sm" type="button" onClick={() => launchTaskForm()}>
-              <Plus size={13} /> New Task
+              <button className="btn btn-primary btn-sm" type="button" style={{ fontWeight: 700 }} onClick={() => launchTaskForm()}>
+              <Plus size={13} strokeWidth={3} /> New Task
             </button>
             )}
             {page !== 'tasks' && (
-              <button className="btn btn-primary btn-sm" type="button" onClick={() => launchMeetingForm()}>
-              <Plus size={13} /> New Meeting
+              <button className="btn btn-primary btn-sm" type="button" style={{ fontWeight: 700 }} onClick={() => launchMeetingForm()}>
+              <Plus size={13} strokeWidth={3} /> New Meeting
             </button>
             )}
           </div>
@@ -502,8 +500,8 @@ export default function AdminDashboard() {
               {overdue.length > 0 && (
                 <div
                   style={{
-                    background: 'rgba(248,113,113,0.04)',
-                    border: '1px solid rgba(248,113,113,0.15)',
+                    background: 'rgb(73 40 41 / 29%)',
+                    border: '1px solid rgb(185 22 27)',
                     borderRadius: 6,
                     padding: '11px 16px',
                     display: 'flex',
@@ -511,7 +509,7 @@ export default function AdminDashboard() {
                     justifyContent: 'space-between',
                   }}
                 >
-                  <span style={{ fontSize: 13, color: 'var(--status-danger)' }}>
+                  <span style={{ fontSize: 18, fontWeight: 700, color: 'rgb(175 43 48)' }}>
                     {overdue.length} task{overdue.length !== 1 ? 's' : ''} past due date
                   </span>
                   <button className="btn btn-ghost btn-sm" type="button" onClick={() => navigateToPage('tasks')}>
