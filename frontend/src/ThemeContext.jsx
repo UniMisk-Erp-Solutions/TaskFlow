@@ -1,45 +1,68 @@
-import React, { createContext, useContext, useEffect, useMemo } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 /**
- * TaskFlow is always shown in its dark blue look; there is no light mode and no theme switch.
+ * TaskFlow defaults to its dark blue look. Signed-in users can switch to a light theme from the
+ * "Appearance" button in the dashboard header; the choice is remembered in this browser.
  *
- *   • `data-theme="dark"` on <html>  → dashboards (CSS vars `--tf-*`)
- *   • `class="dark"`        on <html>  → anything styled with Tailwind's dark variant
- *
- * `useTheme()` stays so components (for example the whiteboard) can still ask which theme is active.
+ *   • `data-theme="dark" | "light"` on <html>  → dashboards (CSS vars `--tf-*`)
+ *   • `class="dark"` on <html> (dark only)     → anything styled with Tailwind's dark variant
  */
 
-const THEME = 'dark';
+const STORAGE_KEY = 'taskflow-theme';
+const DEFAULT_THEME = 'dark';
 
 const ThemeContext = createContext({
-  theme: THEME,
+  theme: DEFAULT_THEME,
   toggle: () => {},
   toggleTheme: () => {},
   setTheme: () => {},
 });
 
-function applyTheme() {
+function readStoredTheme() {
+  try {
+    const saved = window.localStorage.getItem(STORAGE_KEY);
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch (_err) {
+    // ignore (privacy mode etc.)
+  }
+  return DEFAULT_THEME;
+}
+
+function applyTheme(theme) {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
-  root.setAttribute('data-theme', THEME);
-  root.classList.remove('light');
-  root.classList.add(THEME);
-  root.style.colorScheme = THEME;
+  root.setAttribute('data-theme', theme);
+  root.classList.toggle('dark', theme === 'dark');
+  root.classList.toggle('light', theme === 'light');
+  root.style.colorScheme = theme;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', theme === 'light' ? '#ffffff' : '#000000');
 }
 
 export function ThemeProvider({ children }) {
-  applyTheme();
+  const [theme, setThemeState] = useState(readStoredTheme);
+
+  applyTheme(theme);
   useEffect(() => {
-    applyTheme();
-    // Forget any light-mode choice saved by an older version of the app.
+    applyTheme(theme);
+  }, [theme]);
+
+  const setTheme = useCallback((next) => {
+    const value = next === 'light' ? 'light' : 'dark';
+    setThemeState(value);
     try {
-      window.localStorage.removeItem('taskflow-theme');
-      window.localStorage.removeItem('theme');
+      window.localStorage.setItem(STORAGE_KEY, value);
     } catch (_err) {
       // ignore (privacy mode etc.)
     }
   }, []);
-  const value = useMemo(() => ({ theme: THEME, toggle: () => {}, toggleTheme: () => {}, setTheme: () => {} }), []);
+
+  const toggleTheme = useCallback(() => setTheme(theme === 'light' ? 'dark' : 'light'), [theme, setTheme]);
+
+  const value = useMemo(
+    () => ({ theme, toggle: toggleTheme, toggleTheme, setTheme }),
+    [theme, toggleTheme, setTheme],
+  );
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 

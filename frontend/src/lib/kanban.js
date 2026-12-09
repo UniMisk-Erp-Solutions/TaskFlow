@@ -25,7 +25,12 @@ export function compareKanbanTasks(a, b) {
   return createdDelta || String(a?.id || '').localeCompare(String(b?.id || ''));
 }
 
-export function priorityColor(priority) {
+export function priorityColor(priority, theme = 'dark') {
+  if (theme === 'light') {
+    if (priority === 'high') return '#e5383b'; // red
+    if (priority === 'low') return '#c4cdff'; // scrubs blue light
+    return '#e8ff00'; // tennis yellow
+  }
   if (priority === 'high') return '#dd6e96';
   if (priority === 'low') return '#7fa3e6';
   return '#55b878';

@@ -13,6 +13,7 @@ import { useTasks } from './useTasks';
 import { useMeetings } from './useMeetings';
 import { useRealtime, useLiveRefresh } from './useRealtime';
 import AiFab from './components/AiFab';
+import AppearanceButton from './components/AppearanceButton';
 import TaskCard from './components/TaskCard';
 import TaskDetailModal from './components/TaskDetailModal';
 import MeetingDetailModal from './components/MeetingDetailModal';
@@ -226,7 +227,7 @@ export default function EmployeeDashboard({ role = 'employee' }) {
     <div className="tf-app-shell" style={{ minHeight: '100vh', display: 'flex' }}>
       <Sidebar active={page} onNav={navigateToPage} role={role} />
       <main style={{ flex: 1, minWidth: 0 }}>
-      <div className="employee-dashboard-content" style={{ width: '100%', minWidth: 0, padding: '24px' }}>
+      <div className={`employee-dashboard-content${page === 'calender' ? ' is-calendar-page' : ''}`} style={{ width: '100%', minWidth: 0, padding: '24px' }}>
         <div className="employee-page-heading" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24 }}>
           <div>
             <h1 style={{ fontSize: 28, fontWeight: 600, color: 'var(--tf-text)', letterSpacing: '-0.02em', fontFamily: 'var(--font-display)' }}>
@@ -244,6 +245,7 @@ export default function EmployeeDashboard({ role = 'employee' }) {
             </div>
           </div>
           <div className="employee-header-actions">
+            <AppearanceButton />
             <button type="button" className="btn btn-ghost btn-sm btn-icon tf-header-ai-button" onClick={() => setShowAI(true)} aria-label="Open AI Assistant" title="AI Assistant">
               <Sparkles size={20} strokeWidth={2.2} />
             </button>

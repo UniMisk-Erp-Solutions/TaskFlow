@@ -6,6 +6,7 @@ import { KANBAN_COLUMNS, compareKanbanTasks, kanbanColumnForTask, priorityColor 
 import StatusBadge, { PriorityBadge } from './StatusBadge';
 import { elapsedSecondsForSession, formatElapsedSeconds } from '../lib/taskTimer';
 import TimerAdjustModal from './TimerAdjustModal';
+import { useTheme } from '../ThemeContext';
 
 function assigneeIds(task) {
   return task.assignee_ids?.length ? task.assignee_ids : task.assignee_id ? [task.assignee_id] : [];
@@ -63,6 +64,7 @@ function autoScrollAtPointer(element, clientY) {
 }
 
 function BoardCard({ task, profileById, onOpen, onMove, onPointerDragStart, consumeDraggedClick, isDragging, completionTimeLeft, timerSessions, currentUserId, isAdmin, timerNow, onStartTimer, onPauseTimer, onAdjustTimer, showKind, isProjectTask }) {
+  const { theme } = useTheme();
   const [adjusting, setAdjusting] = useState(false);
   const lane = kanbanColumnForTask(task);
   const names = assigneeIds(task).map((id) => profileById?.[id] || id.slice(0, 8));
@@ -111,7 +113,7 @@ function BoardCard({ task, profileById, onOpen, onMove, onPointerDragStart, cons
       role="group"
       tabIndex={0}
       aria-label={`${task.title}, ${task.priority || 'medium'} priority. Press Enter to open task details.`}
-      style={{ '--kanban-priority': priorityColor(task.priority) }}
+      style={{ '--kanban-priority': priorityColor(task.priority, theme) }}
     >
       <div className="kanban-card-topline">
         <span className="kanban-priority-label"><PriorityBadge priority={task.priority} /></span>
@@ -232,6 +234,7 @@ export default function KanbanBoard({
   timerError = '',
   actions = null,
 }) {
+  const { theme } = useTheme();
   const [filters, setFilters] = useState({ search: '', project: '', priority: '', assignee: '' });
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [mobileLane, setMobileLane] = useState('to_do');
@@ -753,7 +756,7 @@ export default function KanbanBoard({
           className="kanban-drag-preview"
           style={{
             width: `min(${dragPreview.width}px, calc(100vw - 32px))`,
-            '--kanban-priority': priorityColor(dragPreview.task.priority),
+            '--kanban-priority': priorityColor(dragPreview.task.priority, theme),
             transform: `translate3d(${(dragRuntimeRef.current?.x ?? 0) + 14}px, ${(dragRuntimeRef.current?.y ?? 0) + 14}px, 0)`,
           }}
           aria-hidden="true"
@@ -825,7 +828,7 @@ export default function KanbanBoard({
           </div>
         </div>
       )}
-      <p className="kanban-hint"><span className="kanban-desktop-hint">Drag a card to change its lane.</span><span className="kanban-mobile-hint">Use the “Move to” control on a task to change its status.</span> Task priority colors: high pink, medium green, low blue.</p>
+      <p className="kanban-hint"><span className="kanban-desktop-hint">Drag a card to change its lane.</span><span className="kanban-mobile-hint">Use the “Move to” control on a task to change its status.</span> {theme === 'light' ? 'Task priority colors: high red, medium yellow, low light blue.' : 'Task priority colors: high pink, medium green, low blue.'}</p>
     </section>
   );
 }

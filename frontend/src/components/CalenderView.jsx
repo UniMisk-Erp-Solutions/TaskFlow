@@ -103,14 +103,14 @@ export default function CalenderView({
 
   return (
     <div className="calendar-view" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div className="calendar-month" style={{ border: '1px solid var(--tf-border)', borderRadius: 18, background: 'var(--tf-panel)', overflow: 'hidden' }}>
-        <div className="calendar-month-toolbar" style={{ padding: '12px 16px', borderBottom: '1px solid var(--tf-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <button className="btn btn-ghost btn-sm btn-icon" onClick={() => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1, 1))}>
+      <div className="calendar-month cal-card">
+        <div className="calendar-month-toolbar cal-toolbar">
+          <div className="cal-nav">
+            <button className="btn btn-ghost btn-sm btn-icon cal-nav-btn" aria-label="Previous month" onClick={() => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1, 1))}>
               <ChevronLeft size={14} />
             </button>
-            <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--tf-text)', minWidth: 140 }}>{prettyMonth(currentMonth)}</div>
-            <button className="btn btn-ghost btn-sm btn-icon" onClick={() => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1))}>
+            <div className="cal-month-title">{prettyMonth(currentMonth)}</div>
+            <button className="btn btn-ghost btn-sm btn-icon cal-nav-btn" aria-label="Next month" onClick={() => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1))}>
               <ChevronRight size={14} />
             </button>
           </div>
@@ -140,27 +140,27 @@ export default function CalenderView({
           </div>
         </div>
 
-        <div style={{ padding: '10px 16px', borderBottom: '1px solid var(--tf-border)', display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--tf-muted)' }}>
-            <span style={{ width: 10, height: 10, borderRadius: 2, background: 'var(--color-primary)', display: 'inline-block' }} />
+        <div className="cal-legend">
+          <span className="cal-legend-item">
+            <span className="cal-dot is-task" />
             Tasks ({monthTaskCount})
           </span>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--tf-muted)' }}>
-            <span style={{ width: 10, height: 10, borderRadius: 2, background: 'var(--status-success)', display: 'inline-block' }} />
+          <span className="cal-legend-item">
+            <span className="cal-dot is-meeting" />
             Meetings ({monthMeetingCount})
           </span>
         </div>
 
         <div className="calendar-grid-scroll">
-        <div className="calendar-weekdays" style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', borderBottom: '1px solid var(--tf-border)' }}>
+        <div className="calendar-weekdays cal-weekdays">
           {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
-            <div key={d} style={{ padding: '8px 10px', fontSize: 11, color: 'var(--tf-muted)', textTransform: 'uppercase', letterSpacing: '0.3px', textAlign: 'center' }}>
+            <div key={d} className="cal-weekday">
               {d}
             </div>
           ))}
         </div>
 
-        <div className="calendar-days" style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)' }}>
+        <div className="calendar-days cal-days">
           {days.map((day) => {
             const date = ymd(day);
             const dayEvents = byDay[date] || [];
@@ -168,11 +168,9 @@ export default function CalenderView({
             const isToday = date === today;
 
             return (
-              <div key={date} style={{ minHeight: 110, borderRight: '1px solid var(--color-divider-soft)', borderBottom: '1px solid var(--color-divider-soft)', padding: 8, background: inMonth ? 'var(--tf-panel)' : 'var(--tf-pearl)' }}>
-                <div style={{ fontSize: 12, color: isToday ? 'var(--tf-text)' : inMonth ? 'var(--tf-muted)' : 'var(--tf-muted)', marginBottom: 6, fontWeight: isToday ? 600 : 400 }}>
-                  {day.getDate()}
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div key={date} className={`cal-day${inMonth ? '' : ' is-outside'}${isToday ? ' is-today' : ''}`}>
+                <div className="cal-day-number"><span>{day.getDate()}</span></div>
+                <div className="cal-events">
                   {dayEvents.slice(0, 3).map((e) => (
                     <button
                       key={e.id}
@@ -180,28 +178,17 @@ export default function CalenderView({
                       title={e.type === 'meeting' && e.meeting_time ? `${formatMeetingTime(e.meeting_time)} • ${e.name}` : e.name}
                       disabled={!onSelectEvent}
                       onClick={() => onSelectEvent?.(e.payload)}
-                      style={{
-                        fontFamily: 'inherit',
-                        border: 'none',
-                        cursor: onSelectEvent ? 'pointer' : 'default',
-                        textAlign: 'left',
-                        width: '100%',
-                        fontSize: 11,
-                        borderRadius: 5,
-                        padding: '3px 6px',
-                        background: e.type === 'task' ? 'rgba(59,130,246,0.2)' : 'rgba(34,197,94,0.2)',
-                        color: e.type === 'task' ? 'var(--color-primary-on-dark)' : 'var(--status-success)',
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        opacity: onSelectEvent ? 1 : 0.92,
-                      }}
+                      className={`cal-event ${e.type === 'task' ? 'is-task' : 'is-meeting'}`}
                     >
-                      {e.type === 'meeting' && e.meeting_time ? `${formatMeetingTime(e.meeting_time)} ${e.name}` : e.name}
+                      <span className="cal-event-dot" />
+                      <span className="cal-event-text">
+                        <span className="cal-event-name">{e.name}</span>
+                        {e.type === 'meeting' && e.meeting_time && <span className="cal-event-time">{formatMeetingTime(e.meeting_time)}</span>}
+                      </span>
                     </button>
                   ))}
                   {dayEvents.length > 3 && (
-                    <span style={{ fontSize: 11, color: 'var(--tf-muted)' }}>+{dayEvents.length - 3} more</span>
+                    <span className="cal-more">+{dayEvents.length - 3} more</span>
                   )}
                 </div>
               </div>
@@ -215,9 +202,9 @@ export default function CalenderView({
         style={{
           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
           gap: 12, flexWrap: 'wrap',
-          padding: '10px 14px',
+          padding: '14px 18px',
           border: '1px solid var(--tf-border)',
-          borderRadius: 14,
+          borderRadius: 18,
           background: 'var(--tf-panel)',
         }}
       >

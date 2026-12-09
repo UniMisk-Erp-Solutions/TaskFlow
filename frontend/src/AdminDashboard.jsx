@@ -7,6 +7,7 @@ import { useTasks } from './useTasks';
 import { useMeetings } from './useMeetings';
 import { useRealtime, useLiveRefresh } from './useRealtime';
 import AiFab from './components/AiFab';
+import AppearanceButton from './components/AppearanceButton';
 import Sidebar from './components/Sidebar';
 import TaskTable from './components/TaskTable';
 import TaskForm from './components/TaskForm';
@@ -367,6 +368,7 @@ export default function AdminDashboard() {
             {sendMsg && page === 'email' && (
               <span style={{ fontSize: 14, color: sendMsg.startsWith('Failed') ? 'var(--status-danger)' : 'var(--status-success)' }}>{sendMsg}</span>
             )}
+            <AppearanceButton />
             <button className="btn btn-ghost btn-sm btn-icon tf-header-ai-button" type="button" onClick={() => setShowAI(true)} aria-label="Open AI Assistant" title="AI Assistant">
               <Sparkles size={20} strokeWidth={2.2} />
             </button>
@@ -416,7 +418,7 @@ export default function AdminDashboard() {
           </div>
         )}
 
-        <div className="admin-dashboard-content" style={{ flex: 1, minWidth: 0, overflowY: 'auto', padding: '24px' }}>
+        <div className={`admin-dashboard-content${page === 'calender' ? ' is-calendar-page' : ''}`} style={{ flex: 1, minWidth: 0, overflowY: 'auto', padding: '24px' }}>
 
           {/* ── OVERVIEW ── */}
           {page === 'overview' && (
