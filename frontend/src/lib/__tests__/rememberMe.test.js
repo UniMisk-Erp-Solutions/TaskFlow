@@ -11,20 +11,18 @@ describe('remember me', () => {
     expect(window.sessionStorage.getItem('sb-session')).toBeNull();
   });
 
-  it('keeps the session only until the browser closes when it is turned off', () => {
+  it('keeps the session in localStorage even if an old "don\'t remember" choice is stored', () => {
     setRememberMe(false);
     sessionStorageAdapter.setItem('sb-session', 'abc');
-    expect(window.sessionStorage.getItem('sb-session')).toBe('abc');
-    expect(window.localStorage.getItem('sb-session')).toBeNull();
-    expect(sessionStorageAdapter.getItem('sb-session')).toBe('abc');
+    expect(window.localStorage.getItem('sb-session')).toBe('abc');
+    expect(window.sessionStorage.getItem('sb-session')).toBeNull();
   });
 
-  it('moves an existing session across when the choice changes, and removes it from both places', () => {
-    sessionStorageAdapter.setItem('sb-session', 'one');
-    setRememberMe(false);
-    sessionStorageAdapter.setItem('sb-session', 'two');
-    expect(window.localStorage.getItem('sb-session')).toBeNull();
-    expect(sessionStorageAdapter.getItem('sb-session')).toBe('two');
+  it('moves a session an older version left in sessionStorage into localStorage', () => {
+    window.sessionStorage.setItem('sb-session', 'old');
+    expect(sessionStorageAdapter.getItem('sb-session')).toBe('old');
+    expect(window.localStorage.getItem('sb-session')).toBe('old');
+    expect(window.sessionStorage.getItem('sb-session')).toBeNull();
     sessionStorageAdapter.removeItem('sb-session');
     expect(sessionStorageAdapter.getItem('sb-session')).toBeNull();
   });

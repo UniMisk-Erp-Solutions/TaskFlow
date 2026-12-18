@@ -43,17 +43,21 @@ export function rememberEmail(email, remember) {
 export const sessionStorageAdapter = {
   getItem(key) {
     if (typeof window === 'undefined') return null;
-    return safe(() => window.localStorage.getItem(key)) ?? safe(() => window.sessionStorage.getItem(key));
+    const stored = safe(() => window.localStorage.getItem(key));
+    if (stored != null) return stored;
+    // A session an older version kept in sessionStorage (it would end with the tab): move it to localStorage so it lasts.
+    const legacy = safe(() => window.sessionStorage.getItem(key));
+    if (legacy != null) {
+      safe(() => window.localStorage.setItem(key, legacy));
+      safe(() => window.sessionStorage.removeItem(key));
+    }
+    return legacy;
   },
+  // Always localStorage: people stay signed in after closing the tab or the browser (the app ends an idle session after a week).
   setItem(key, value) {
     if (typeof window === 'undefined') return;
-    if (getRememberMe()) {
-      safe(() => window.localStorage.setItem(key, value));
-      safe(() => window.sessionStorage.removeItem(key));
-    } else {
-      safe(() => window.sessionStorage.setItem(key, value));
-      safe(() => window.localStorage.removeItem(key));
-    }
+    safe(() => window.localStorage.setItem(key, value));
+    safe(() => window.sessionStorage.removeItem(key));
   },
   removeItem(key) {
     if (typeof window === 'undefined') return;
