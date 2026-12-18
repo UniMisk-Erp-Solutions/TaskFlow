@@ -1105,6 +1105,8 @@ main { padding-bottom: 0; }
 .taskflow-sidebar-toggle:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
 .taskflow-sidebar-label, .taskflow-sidebar-brand, .taskflow-sidebar-role { white-space: nowrap; }
 .taskflow-sidebar nav button:hover { color: var(--tf-text); }
+/* Let the nav list scroll when there are more items than the screen height */
+.taskflow-sidebar nav { min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; }
 .taskflow-sidebar.is-collapsed > div:first-child { justify-content: center !important; padding: 17px 8px !important; }
 .taskflow-sidebar.is-collapsed .taskflow-sidebar-logo,
 .taskflow-sidebar.is-collapsed .taskflow-sidebar-brand,

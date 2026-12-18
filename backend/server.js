@@ -1,6 +1,7 @@
 require("dotenv").config();
 const express = require("express");
 const cors = require("cors");
+const compression = require("compression");
 const path = require("path");
 
 const authRoutes = require("./src/routes/auth");
@@ -12,6 +13,9 @@ const adminRoutes = require("./src/routes/admin");
 const notificationRoutes = require("./src/routes/notifications");
 
 const app = express();
+
+// gzip every JSON / text response: task and meeting lists shrink by roughly 80%.
+app.use(compression());
 
 const allowedOrigins = (process.env.FRONTEND_URL || "http://localhost:5173")
   .split(",")
@@ -43,7 +47,14 @@ app.use("/api/admin", adminRoutes);
 app.use("/api/notifications", notificationRoutes);
 
 // Serve frontend static files
-app.use(express.static(path.join(__dirname, "frontend/dist")));
+app.use(
+  express.static(path.join(__dirname, "frontend/dist"), {
+    setHeaders(res, filePath) {
+      // Hashed build files never change; the HTML entry must always be re-checked.
+      if (filePath.includes(`${path.sep}assets${path.sep}`)) res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    },
+  })
+);
 
 // SPA fallback - serve index.html for any non-API routes
 app.get(/^(?!\/api).*$/, (req, res) => {

@@ -14,7 +14,6 @@ import UserManagement from './components/UserManagement';
 import MeetingForm from './components/MeetingForm';
 import MeetingTable from './components/MeetingTable';
 import CalenderView from './components/CalenderView';
-import AiChat from './components/AiChat';
 import FilterBar from './components/FilterBar';
 import OverviewUnified from './components/OverviewUnified';
 import TaskDetailModal from './components/TaskDetailModal';
@@ -28,11 +27,12 @@ import { useTaskTimers } from './useTaskTimers';
 import api from './api';
 import { preloadGoogleScript } from './lib/googleCalendar';
 import { localYmd } from './lib/localDate';
-import ProfilePage from './components/ProfilePage';
-import LeavePortal from './components/LeavePortal';
-import ChatPage from './components/ChatPage';
-import FileExplorer from './components/FileExplorer';
 import { lazy, Suspense } from 'react';
+const ProfilePage = lazy(() => import('./components/ProfilePage'));
+const LeavePortal = lazy(() => import('./components/LeavePortal'));
+const ChatPage = lazy(() => import('./components/ChatPage'));
+const FileExplorer = lazy(() => import('./components/FileExplorer'));
+const AiChat = lazy(() => import('./components/AiChat'));
 const WhiteboardPage = lazy(() => import('./components/WhiteboardPage'));
 
 const FILTERS_DEFAULT = { search: '', status: '', priority: '', type: '', assignee_id: '' };
@@ -730,10 +730,10 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          {page === 'profile' && <ProfilePage key={refreshKey} />}
-          {page === 'leave' && <LeavePortal isAdmin key={refreshKey} />}
-          {page === 'chat' && <ChatPage key={refreshKey} />}
-          {page === 'files' && <FileExplorer key={refreshKey} />}
+          {page === 'profile' && <Suspense fallback={<div className="spinner" style={{ width: 22, height: 22 }} />}><ProfilePage key={refreshKey} /></Suspense>}
+          {page === 'leave' && <Suspense fallback={<div className="spinner" style={{ width: 22, height: 22 }} />}><LeavePortal isAdmin key={refreshKey} /></Suspense>}
+          {page === 'chat' && <Suspense fallback={<div className="spinner" style={{ width: 22, height: 22 }} />}><ChatPage key={refreshKey} /></Suspense>}
+          {page === 'files' && <Suspense fallback={<div className="spinner" style={{ width: 22, height: 22 }} />}><FileExplorer key={refreshKey} /></Suspense>}
           {page === 'whiteboard' && <Suspense fallback={<div className="spinner" style={{ width: 22, height: 22 }} />}><WhiteboardPage key={refreshKey} /></Suspense>}
 
           {/* ── REMINDERS ── */}
@@ -780,7 +780,7 @@ export default function AdminDashboard() {
       {/* Floating AI button */}
       {!showAI && <AiFab onOpen={() => setShowAI(true)} />}
 
-      {showAI   && <AiChat  onClose={() => setShowAI(false)} />}
+      {showAI   && <Suspense fallback={null}><AiChat  onClose={() => setShowAI(false)} /></Suspense>}
 
       <TaskDetailModal
         open={!!detailTask}

@@ -21,15 +21,15 @@ import KanbanBoard from './components/KanbanBoard';
 import MeetingTable from './components/MeetingTable';
 import TimerAnalytics from './components/TimerAnalytics';
 import { useTaskTimers } from './useTaskTimers';
-import AiChat from './components/AiChat';
 import CalenderView from './components/CalenderView';
 import NotificationSettings from './components/NotificationSettings';
-import ProfilePage from './components/ProfilePage';
-import LeavePortal from './components/LeavePortal';
-import ChatPage from './components/ChatPage';
-import FileExplorer from './components/FileExplorer';
 import { AddUserPage, ApprovalsPage, AssignTaskPage, TeamsPage, useManagerTeams } from './components/ManagerPanels';
 import { lazy, Suspense } from 'react';
+const ProfilePage = lazy(() => import('./components/ProfilePage'));
+const LeavePortal = lazy(() => import('./components/LeavePortal'));
+const ChatPage = lazy(() => import('./components/ChatPage'));
+const FileExplorer = lazy(() => import('./components/FileExplorer'));
+const AiChat = lazy(() => import('./components/AiChat'));
 const WhiteboardPage = lazy(() => import('./components/WhiteboardPage'));
 
 function Stat({ label, value, color }) {
@@ -272,10 +272,10 @@ export default function EmployeeDashboard({ role = 'employee' }) {
         {page === 'people' && <AddUserPage data={managerData} />}
         {page === 'reviews' && <ApprovalsPage tasks={allTasks} profileById={profileById} onOpen={setDetailTask} onEdit={editTask} currentUserId={profile?.id} />}
         {page === 'assign' && <AssignTaskPage tasks={allTasks} memberIds={managerData.memberIds} profileById={profileById} currentUserId={profile?.id} onOpen={setDetailTask} onEdit={editTask} onNewTask={() => launchTaskForm({ assign: true })} />}
-        {page === 'profile' && <ProfilePage key={refreshKey} />}
-        {page === 'leave' && <LeavePortal key={refreshKey} canSummary={isManager} />}
-        {page === 'chat' && <ChatPage key={refreshKey} />}
-        {page === 'files' && <FileExplorer key={refreshKey} />}
+        {page === 'profile' && <Suspense fallback={<div className="spinner" style={{ width: 22, height: 22 }} />}><ProfilePage key={refreshKey} /></Suspense>}
+        {page === 'leave' && <Suspense fallback={<div className="spinner" style={{ width: 22, height: 22 }} />}><LeavePortal key={refreshKey} canSummary={isManager} /></Suspense>}
+        {page === 'chat' && <Suspense fallback={<div className="spinner" style={{ width: 22, height: 22 }} />}><ChatPage key={refreshKey} /></Suspense>}
+        {page === 'files' && <Suspense fallback={<div className="spinner" style={{ width: 22, height: 22 }} />}><FileExplorer key={refreshKey} /></Suspense>}
         {page === 'whiteboard' && <Suspense fallback={<div className="spinner" style={{ width: 22, height: 22 }} />}><WhiteboardPage key={refreshKey} /></Suspense>}
 
         {page !== 'notifications' && page !== 'timer' && page !== 'profile' && page !== 'chat' && page !== 'files' && page !== 'whiteboard' && page !== 'leave' && !isManagerPage && page !== 'meetings' && (
@@ -409,7 +409,7 @@ export default function EmployeeDashboard({ role = 'employee' }) {
 
       {!showAI && <AiFab onOpen={() => setShowAI(true)} />}
 
-      {showAI && <AiChat onClose={() => setShowAI(false)} />}
+      {showAI && <Suspense fallback={null}><AiChat onClose={() => setShowAI(false)} /></Suspense>}
 
       <TaskDetailModal
         open={!!detailTask}
