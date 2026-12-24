@@ -75,6 +75,7 @@ function BoardCard({ task, profileById, onOpen, onMove, onPointerDragStart, cons
   return (
     <article
       className={`kanban-card${isDragging ? ' is-pointer-dragging' : ''}`}
+      data-priority={task.priority || 'medium'}
       draggable={false}
       onPointerDown={(event) => !locked && onPointerDragStart(event, task)}
       onClick={(event) => {
@@ -726,6 +727,7 @@ export default function KanbanBoard({
         <div
           ref={dragPreviewRef}
           className="kanban-drag-preview"
+          data-priority={dragPreview.task.priority || 'medium'}
           style={{
             width: `min(${dragPreview.width}px, calc(100vw - 32px))`,
             '--kanban-priority': priorityColor(dragPreview.task.priority),
@@ -800,7 +802,7 @@ export default function KanbanBoard({
           </div>
         </div>
       )}
-      <p className="kanban-hint"><span className="kanban-desktop-hint">Drag a card to change its lane.</span><span className="kanban-mobile-hint">Use the “Move to” control on a task to change its status.</span> Task priority colors: high pink, medium green, low blue.</p>
+      <p className="kanban-hint"><span className="kanban-desktop-hint">Drag a card to change its lane.</span><span className="kanban-mobile-hint">Use the “Move to” control on a task to change its status.</span> <span className="kanban-colors-dark">Task priority colors: high pink, medium green, low blue.</span><span className="kanban-colors-light">Task priority colors: high lime, medium lavender, low sky blue.</span></p>
     </section>
   );
 }

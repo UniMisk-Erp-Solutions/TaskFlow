@@ -170,7 +170,7 @@ export default function MeetingTable({
               )}
 
               <td style={{ padding: '11px 14px' }}>
-                <PriorityBadge priority={meeting.priority} />
+                {meeting.priority ? <PriorityBadge priority={meeting.priority} /> : <span style={{ color: 'var(--tf-muted)' }}>—</span>}
               </td>
 
               <td style={{ padding: '11px 14px' }}>

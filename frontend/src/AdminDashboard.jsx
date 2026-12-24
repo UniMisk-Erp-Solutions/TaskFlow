@@ -5,6 +5,7 @@ import CsvImportModal from './components/CsvImportModal';
 import { useAuth } from './AuthContext';
 import { useAppTheme } from './ThemeContext';
 import ThemeToggle from './components/ThemeToggle';
+import OverviewHighlights from './components/OverviewHighlights';
 import { useTasks } from './useTasks';
 import { useMeetings } from './useMeetings';
 import { useRealtime, useLiveRefresh } from './useRealtime';
@@ -33,9 +34,10 @@ import { localYmd } from './lib/localDate';
 import ProfilePage from './components/ProfilePage';
 import LeavePortal from './components/LeavePortal';
 import ChatPage from './components/ChatPage';
-import FileExplorer from './components/FileExplorer';
 import { lazy, Suspense } from 'react';
 const WhiteboardPage = lazy(() => import('./components/WhiteboardPage'));
+// The Files page (uploads, previews, ZIP) is large: it loads the first time someone opens Files.
+const FileExplorer = lazy(() => import('./components/FileExplorer'));
 
 const FILTERS_DEFAULT = { search: '', status: '', priority: '', type: '', assignee_id: '' };
 
@@ -333,6 +335,7 @@ export default function AdminDashboard() {
               <button
                 type="button"
                 onClick={openReviewQueue}
+                className="tf-review-pill"
                 title={`${pendingApprovalCount} item${pendingApprovalCount !== 1 ? 's' : ''} pending approval`}
                 style={{
                   display: 'inline-flex',
@@ -438,8 +441,11 @@ export default function AdminDashboard() {
                 <MiniStat label="Team members" value={overviewStats?.total_users} icon={Users} tone="white" />
               </div>
 
+              <OverviewHighlights tasks={tasks} meetings={meetings} projects={projects} onOpenTask={(t) => setDetailTask(t)} onNavigate={navigateToPage} />
+
               {pendingApprovalCount > 0 && (
                 <div
+                  className="tf-review-banner"
                   style={{
                     background: 'var(--status-warning-bg)',
                     border: '1px solid rgba(221,91,0,0.25)',
@@ -454,6 +460,7 @@ export default function AdminDashboard() {
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <span
+                      className="tf-review-chip"
                       style={{
                         fontSize: 11,
                         fontWeight: 700,
@@ -711,7 +718,7 @@ export default function AdminDashboard() {
 
           {/* ── USER MANAGEMENT ── */}
           {page === 'users' && (
-            <div style={{ maxWidth: 900 }}>
+            <div style={{ maxWidth: 900, margin: '0 auto' }}>
               <UserManagement key={refreshKey} />
             </div>
           )}
@@ -724,6 +731,7 @@ export default function AdminDashboard() {
                 background: 'var(--tf-panel)',
                 padding: '24px 28px',
                 maxWidth: 720,
+                margin: '0 auto',
               }}
             >
               <NotificationSettings key={refreshKey} />
@@ -733,12 +741,12 @@ export default function AdminDashboard() {
           {page === 'profile' && <ProfilePage key={refreshKey} />}
           {page === 'leave' && <LeavePortal isAdmin key={refreshKey} />}
           {page === 'chat' && <ChatPage key={refreshKey} />}
-          {page === 'files' && <FileExplorer key={refreshKey} />}
+          {page === 'files' && <Suspense fallback={<div className="spinner" style={{ width: 22, height: 22 }} />}><FileExplorer key={refreshKey} /></Suspense>}
           {page === 'whiteboard' && <Suspense fallback={<div className="spinner" style={{ width: 22, height: 22 }} />}><WhiteboardPage key={refreshKey} /></Suspense>}
 
           {/* ── REMINDERS ── */}
           {page === 'email' && (
-            <div style={{ maxWidth: 500 }}>
+            <div style={{ maxWidth: 500, margin: '0 auto' }}>
               <div style={{ border: '1px solid var(--tf-border)', borderRadius: 18, overflow: 'hidden', background: 'var(--tf-panel)' }}>
                 <div style={{ padding: '13px 16px', borderBottom: '1px solid var(--tf-border)' }}>
                   <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--tf-muted)', letterSpacing: '0.3px', textTransform: 'uppercase' }}>Email Reminders</span>

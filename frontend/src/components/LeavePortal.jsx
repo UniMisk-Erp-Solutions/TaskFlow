@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BarChart3, CalendarDays, CalendarOff, Check, ChevronLeft, ChevronRight, List, Pencil, Plus, SlidersHorizontal, Trash2, X } from 'lucide-react';
+import { ArrowRight, BarChart3, CalendarDays, CalendarOff, Check, ChevronLeft, ChevronRight, CircleCheck, CircleX, Clock, GraduationCap, Hourglass, List, Pencil, Plane, Plus, RotateCcw, Search, Siren, SlidersHorizontal, Sparkles, Thermometer, Timer, Trash2, UserX, X } from 'lucide-react';
 import { useAuth } from '../AuthContext';
 import api from '../api';
 import SelectMenu from './SelectMenu';
 import { localYmd } from '../lib/localDate';
+import { buildDemoLeaves, isLeaveDemo } from './leaveDemoData';
 
 const TYPE_OPTIONS = [
   { value: 'sick', label: 'Sick' },
@@ -19,9 +20,9 @@ const TYPE_OPTIONS = [
 const SINGLE_DAY_TYPES = ['half day', 'late coming'];
 
 const STATUS = {
-  pending: { label: 'Pending', color: '#b45309', bg: 'rgba(245, 158, 11, 0.16)' },
-  approved: { label: 'Approved', color: '#15803d', bg: 'rgba(34, 197, 94, 0.16)' },
-  rejected: { label: 'Rejected', color: '#b91c1c', bg: 'rgba(239, 68, 68, 0.16)' },
+  pending: { label: 'Pending', color: 'var(--st-orange)', bg: 'var(--st-orange-bg)' },
+  approved: { label: 'Approved', color: 'var(--st-green)', bg: 'var(--st-green-bg)' },
+  rejected: { label: 'Rejected', color: 'var(--st-red)', bg: 'var(--st-red-bg)' },
 };
 
 const fieldStyle = {
@@ -59,7 +60,8 @@ export function leaveTypeLabel(request) {
 function StatusBadge({ status }) {
   const s = STATUS[status] || STATUS.pending;
   return (
-    <span style={{ display: 'inline-block', padding: '3px 10px', borderRadius: 999, fontSize: 12, fontWeight: 600, color: s.color, background: s.bg, whiteSpace: 'nowrap' }}>
+    <span className="tf-leave-badge" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 10px', borderRadius: 999, fontSize: 12, fontWeight: 600, color: s.color, background: s.bg, whiteSpace: 'nowrap' }}>
+      <i aria-hidden="true" style={{ width: 6, height: 6, borderRadius: '50%', background: 'currentColor' }} />
       {s.label}
     </span>
   );
@@ -67,7 +69,7 @@ function StatusBadge({ status }) {
 
 const emptyForm = () => ({ leave_type: 'sick', custom_type: '', duration: 'single', start_date: today(), end_date: today(), reason: '' });
 
-function LeaveForm({ name, initial, onCancel, onSaved }) {
+function LeaveForm({ name, initial, onCancel, onSaved, saveOverride }) {
   const [form, setForm] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -79,7 +81,8 @@ function LeaveForm({ name, initial, onCancel, onSaved }) {
     setSaving(true);
     try {
       const payload = { ...form, end_date: form.duration === 'single' ? form.start_date : form.end_date };
-      if (initial.id) await api.patch(`/leaves/${initial.id}`, payload);
+      if (saveOverride) saveOverride(payload, initial.id);
+      else if (initial.id) await api.patch(`/leaves/${initial.id}`, payload);
       else await api.post('/leaves', payload);
       onSaved();
     } catch (err) {
@@ -177,7 +180,7 @@ function IconAction({ icon: Icon, label, onClick, tone, disabled }) {
       onClick={onClick}
       disabled={disabled}
       title={label}
-      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 9, border: '1px solid var(--tf-border)', background: 'var(--tf-page)', color: tone || 'var(--tf-text)', cursor: disabled ? 'default' : 'pointer', font: 'inherit', fontSize: 13, fontWeight: 600, opacity: disabled ? 0.6 : 1 }}
+      className="tf-leave-action" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 9, border: '1px solid var(--tf-border)', background: 'var(--tf-page)', color: tone || 'var(--tf-text)', cursor: disabled ? 'default' : 'pointer', font: 'inherit', fontSize: 13, fontWeight: 600, opacity: disabled ? 0.6 : 1 }}
     >
       <Icon size={14} /> {label}
     </button>
@@ -421,6 +424,7 @@ function LeaveFilter({ statuses, status, onStatus, when, onWhen }) {
         type="button"
         aria-haspopup="dialog"
         aria-expanded={open}
+        className="tf-leave-filter-btn"
         onClick={() => setOpen((o) => !o)}
         style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 16px', borderRadius: 999, border: '1px solid var(--tf-border)', background: 'var(--tf-panel)', color: 'var(--tf-text)', font: 'inherit', fontSize: 14, fontWeight: 600, cursor: 'pointer' }}
       >
@@ -465,21 +469,42 @@ function LeaveFilter({ statuses, status, onStatus, when, onWhen }) {
   );
 }
 
+const TYPE_ICON = { sick: Thermometer, exam: GraduationCap, emergency: Siren, trip: Plane, 'half day': Clock, 'late coming': Timer };
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const initialsOf = (name) => String(name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
+// A steady colour per person, so the same face reads the same way down a long list.
+const AVATAR_HUES = [252, 200, 160, 28, 340, 280, 120, 12, 220, 300];
+const avatarHue = (key) => AVATAR_HUES[[...String(key || '')].reduce((n, c) => n + c.charCodeAt(0), 0) % AVATAR_HUES.length];
+const durationText = (r) => {
+  if (r.leave_type === 'half day') return 'Half day';
+  if (r.leave_type === 'late coming') return 'Late in';
+  return r.duration === 'single' ? 'One day' : `${r.days} days`;
+};
+
 export default function LeavePortal({ isAdmin = false, canSummary = false }) {
   const showSummary = isAdmin || canSummary;
   const { profile } = useAuth();
+  const demo = useMemo(() => isLeaveDemo(), []);
+  const profileRef = useRef(profile);
+  profileRef.current = profile;
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('all');
   const [when, setWhen] = useState('all');
+  const [query, setQuery] = useState('');
   const [form, setForm] = useState(null); // null = closed, otherwise the initial form values
   const [busyId, setBusyId] = useState(null);
   const [notice, setNotice] = useState('');
-  const [view, setView] = useState('list'); // list | calendar
+  const [view, setView] = useState('list'); // list | calendar | summary
   const [selectedDay, setSelectedDay] = useState(null); // ISO date picked on the calendar
 
   const load = useCallback(async () => {
+    if (demo) {
+      setRows((current) => (current.length ? current : buildDemoLeaves(profileRef.current || {})));
+      setLoading(false);
+      return;
+    }
     try {
       const { data } = await api.get('/leaves');
       setRows(Array.isArray(data) ? data : []);
@@ -489,14 +514,28 @@ export default function LeavePortal({ isAdmin = false, canSummary = false }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [demo]);
 
   useEffect(() => { load(); }, [load]);
 
-  const counts = useMemo(() => rows.reduce((acc, r) => ({ ...acc, [r.status]: (acc[r.status] || 0) + 1 }), {}), [rows]);
   const today = localYmd();
-  const visible = rows.filter((r) => (filter === 'all' || r.status === filter) && matchesWhen(r, when, today));
+  const counts = useMemo(() => rows.reduce((acc, r) => ({ ...acc, [r.status]: (acc[r.status] || 0) + 1 }), {}), [rows]);
+  const offToday = useMemo(() => rows.filter((r) => r.status === 'approved' && r.start_date <= today && today <= r.end_date).length, [rows, today]);
+  const q = query.trim().toLowerCase();
+  const matchesQuery = (r) => !q || [r.employee_name, leaveTypeLabel(r), r.reason].some((v) => String(v || '').toLowerCase().includes(q));
+  const visible = rows.filter((r) => (filter === 'all' || r.status === filter) && matchesWhen(r, when, today) && matchesQuery(r));
   const myName = profile?.full_name || profile?.email || '';
+
+  // Newest month first; inside a month, in date order.
+  const groups = useMemo(() => {
+    const byMonth = new Map();
+    [...visible].sort((a, b) => a.start_date.localeCompare(b.start_date)).forEach((r) => {
+      const key = monthKey(r.start_date);
+      if (!byMonth.has(key)) byMonth.set(key, []);
+      byMonth.get(key).push(r);
+    });
+    return [...byMonth.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+  }, [visible]);
 
   const act = async (id, run, done) => {
     setBusyId(id);
@@ -504,7 +543,7 @@ export default function LeavePortal({ isAdmin = false, canSummary = false }) {
     try {
       await run();
       if (done) setNotice(done);
-      await load();
+      if (!demo) await load();
     } catch (err) {
       setNotice(err?.response?.data?.error || err?.message || 'That did not work. Please try again.');
     } finally {
@@ -512,77 +551,140 @@ export default function LeavePortal({ isAdmin = false, canSummary = false }) {
     }
   };
 
-  const decide = (r, status) => act(r.id, () => api.patch(`/leaves/${r.id}`, { status }), `${r.employee_name}'s leave ${status}.`);
+  const reviewer = myName || 'Admin';
+  const decide = (r, status) => act(
+    r.id,
+    demo
+      ? () => setRows((list) => list.map((x) => (x.id === r.id ? { ...x, status, reviewed_by_name: status === 'pending' ? null : reviewer, review_note: status === 'pending' ? null : x.review_note } : x)))
+      : () => api.patch(`/leaves/${r.id}`, { status }),
+    `${r.employee_name}'s leave ${status}.`,
+  );
   const cancel = (r) => {
     if (!window.confirm(isAdmin && r.status !== 'pending' ? 'Delete this leave record?' : 'Cancel this leave request?')) return;
-    act(r.id, () => api.delete(`/leaves/${r.id}`), 'Leave request removed.');
+    act(r.id, demo ? () => setRows((list) => list.filter((x) => x.id !== r.id)) : () => api.delete(`/leaves/${r.id}`), 'Leave request removed.');
   };
   const edit = (r) => setForm({ id: r.id, leave_type: r.is_custom ? 'custom' : r.leave_type, custom_type: r.is_custom ? r.leave_type : '', duration: r.duration, start_date: r.start_date, end_date: r.end_date, reason: r.reason || '' });
 
+  // In demo mode the form writes to the in-memory list instead of the server.
+  const demoSave = demo ? (payload, id) => {
+    const custom = payload.leave_type === 'custom';
+    const days = Math.round(dayNumber(payload.end_date) - dayNumber(payload.start_date)) + 1;
+    const fields = { leave_type: custom ? payload.custom_type : payload.leave_type, is_custom: custom, duration: payload.duration, start_date: payload.start_date, end_date: payload.end_date, days, reason: payload.reason || null };
+    setRows((list) => (id
+      ? list.map((x) => (x.id === id ? { ...x, ...fields } : x))
+      : [{ id: `demo-new-${Date.now()}`, user_id: profile?.id || 'd-me', employee_name: myName || 'You', status: 'pending', reviewed_by_name: null, review_note: null, ...fields }, ...list]));
+  } : null;
+
   const filters = [['all', 'All', rows.length], ['pending', 'Pending', counts.pending || 0], ['approved', 'Approved', counts.approved || 0], ['rejected', 'Rejected', counts.rejected || 0]];
+  const stats = [
+    { key: 'pending', label: isAdmin ? 'Awaiting review' : 'Pending', value: counts.pending || 0, icon: Hourglass, pressed: filter === 'pending', onClick: () => setFilter((f) => (f === 'pending' ? 'all' : 'pending')) },
+    { key: 'approved', label: 'Approved', value: counts.approved || 0, icon: CircleCheck, pressed: filter === 'approved', onClick: () => setFilter((f) => (f === 'approved' ? 'all' : 'approved')) },
+    { key: 'rejected', label: 'Rejected', value: counts.rejected || 0, icon: CircleX, pressed: filter === 'rejected', onClick: () => setFilter((f) => (f === 'rejected' ? 'all' : 'rejected')) },
+    { key: 'today', label: 'On leave today', value: offToday, icon: UserX, pressed: when === 'today' && filter === 'approved', onClick: () => { const on = when === 'today' && filter === 'approved'; setWhen(on ? 'all' : 'today'); setFilter(on ? 'all' : 'approved'); } },
+  ];
 
   const renderCard = (r) => {
-      const mine = r.user_id === profile?.id;
-      const pending = r.status === 'pending';
-      const busy = busyId === r.id;
-      return (
-        <article key={r.id} className="tf-leave-card" style={{ background: 'var(--tf-panel)', border: '1px solid var(--tf-border)', borderRadius: 14, padding: '14px 16px', display: 'grid', gap: 10 }}>
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontWeight: 600, color: 'var(--tf-text)', overflowWrap: 'anywhere' }}>{r.employee_name}</div>
-              <div style={{ fontSize: 13, color: 'var(--tf-muted)', marginTop: 2, overflowWrap: 'anywhere' }}>
-                {leaveTypeLabel(r)}{SINGLE_DAY_TYPES.includes(r.leave_type) ? '' : ' leave'} · {r.duration === 'single' ? 'One day' : `${r.days} days`}
-              </div>
+    const mine = r.user_id === profile?.id;
+    const pending = r.status === 'pending';
+    const busy = busyId === r.id;
+    const TypeIcon = r.is_custom ? Sparkles : TYPE_ICON[r.leave_type] || CalendarDays;
+    const isNow = r.start_date <= today && today <= r.end_date;
+    const hue = avatarHue(r.user_id || r.employee_name);
+    return (
+      <article key={r.id} className={`tf-leave-card tf-lr is-${r.status}`}>
+        <div className="tf-lr-date" aria-hidden="true">
+          <b>{+r.start_date.slice(8, 10)}</b>
+          <span>{SHORT_MONTHS[+r.start_date.slice(5, 7) - 1]}</span>
+        </div>
+        <div className="tf-lr-body">
+          <div className="tf-lr-top">
+            <span className="tf-lr-avatar" aria-hidden="true" style={{ '--hue': hue }}>{initialsOf(r.employee_name)}</span>
+            <div className="tf-lr-who">
+              <div className="tf-lr-name">{r.employee_name}</div>
+              <div className="tf-lr-type"><TypeIcon size={13} /> {leaveTypeLabel(r)}{SINGLE_DAY_TYPES.includes(r.leave_type) ? '' : ' leave'}</div>
             </div>
             <StatusBadge status={r.status} />
           </div>
-          <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', fontSize: 13, color: 'var(--tf-text)' }}>
-            <span><span style={{ color: 'var(--tf-muted)' }}>From </span>{formatLeaveDate(r.start_date)}</span>
-            <span><span style={{ color: 'var(--tf-muted)' }}>To </span>{formatLeaveDate(r.end_date)}</span>
+          <div className="tf-lr-when">
+            <span>{formatLeaveDate(r.start_date)}</span>
+            {r.end_date !== r.start_date && (<><ArrowRight size={13} aria-label="to" /><span>{formatLeaveDate(r.end_date)}</span></>)}
+            <span className="tf-lr-pill">{durationText(r)}</span>
+            {isNow && <span className="tf-lr-pill is-now">Today</span>}
           </div>
-          {r.reason && <div style={{ fontSize: 13, color: 'var(--tf-subhead)', overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{r.reason}</div>}
+          {r.reason && <div className="tf-lr-reason">{r.reason}</div>}
           {!pending && r.reviewed_by_name && (
-            <div style={{ fontSize: 12, color: 'var(--tf-muted)' }}>
+            <div className="tf-lr-review">
               {STATUS[r.status].label} by {r.reviewed_by_name}{r.review_note ? ` — “${r.review_note}”` : ''}
             </div>
           )}
           {((isAdmin && pending) || (mine && pending) || isAdmin) && (
-            <div className="tf-leave-card-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {isAdmin && pending && <IconAction icon={Check} label="Approve" tone="#15803d" disabled={busy} onClick={() => decide(r, 'approved')} />}
-              {isAdmin && pending && <IconAction icon={X} label="Reject" tone="#b91c1c" disabled={busy} onClick={() => decide(r, 'rejected')} />}
-              {isAdmin && !pending && <IconAction icon={Pencil} label="Back to pending" disabled={busy} onClick={() => decide(r, 'pending')} />}
+            <div className="tf-leave-card-actions tf-lr-actions">
+              {isAdmin && pending && <IconAction icon={Check} label="Approve" tone="var(--st-green)" disabled={busy} onClick={() => decide(r, 'approved')} />}
+              {isAdmin && pending && <IconAction icon={X} label="Reject" tone="var(--st-red)" disabled={busy} onClick={() => decide(r, 'rejected')} />}
+              {isAdmin && !pending && <IconAction icon={RotateCcw} label="Back to pending" disabled={busy} onClick={() => decide(r, 'pending')} />}
               {mine && pending && <IconAction icon={Pencil} label="Edit" disabled={busy} onClick={() => edit(r)} />}
               {(mine ? pending : isAdmin) && <IconAction icon={Trash2} label={pending ? 'Cancel request' : 'Delete'} disabled={busy} onClick={() => cancel(r)} />}
             </div>
           )}
-        </article>
-      );
+        </div>
+      </article>
+    );
   };
 
+  const clearAll = () => { setFilter('all'); setWhen('all'); setQuery(''); };
+
   return (
-    <div className="tf-leave" style={{ display: 'grid', gap: 16, maxWidth: 980 }}>
+    <div className="tf-leave" style={{ display: 'grid', gap: 16 }}>
       <div className="tf-leave-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
         <p style={{ margin: 0, color: 'var(--tf-muted)', fontSize: 14, minWidth: 0 }}>
           {isAdmin ? 'Review your team’s leave requests, or request leave yourself.' : 'Request time off and track whether it has been approved.'}
         </p>
         {!form && (
-          <button type="button" onClick={() => setForm(emptyForm())} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 16px', borderRadius: 10, border: 0, background: 'var(--color-action)', color: 'var(--color-on-primary)', cursor: 'pointer', font: 'inherit', fontSize: 14, fontWeight: 600 }}>
+          <button type="button" className="tf-leave-new" onClick={() => setForm(emptyForm())} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 16px', borderRadius: 10, border: 0, background: 'var(--color-action)', color: 'var(--color-on-primary)', cursor: 'pointer', font: 'inherit', fontSize: 14, fontWeight: 600 }}>
             <Plus size={16} /> Request leave
           </button>
         )}
       </div>
 
-      {form && <LeaveForm name={myName} initial={form} onCancel={() => setForm(null)} onSaved={() => { setForm(null); setNotice(form.id ? 'Leave request updated.' : 'Leave request submitted — waiting for approval.'); load(); }} />}
+      {demo && (
+        <div className="tf-leave-demo" role="note">
+          <Sparkles size={15} /> Showing {rows.length} sample leave requests. Changes stay in this tab and are not saved.
+        </div>
+      )}
+
+      {form && <LeaveForm name={myName} initial={form} saveOverride={demoSave} onCancel={() => setForm(null)} onSaved={() => { setForm(null); setNotice(form.id ? 'Leave request updated.' : 'Leave request submitted — waiting for approval.'); load(); }} />}
 
       {notice && <div role="status" style={{ padding: '10px 14px', borderRadius: 10, background: 'var(--tf-pearl)', color: 'var(--tf-text)', fontSize: 13 }}>{notice}</div>}
 
+      {!loading && !error && view !== 'summary' && (
+        <div className="tf-leave-stats">
+          {stats.map(({ key, label, value, icon: Icon, pressed, onClick }) => (
+            <button key={key} type="button" className={`tf-leave-stat is-${key}`} aria-pressed={pressed} onClick={onClick}>
+              <span className="tf-leave-stat-top">
+                <span className="tf-leave-stat-icon"><Icon size={15} /></span>
+                <span className="tf-leave-stat-label">{label}</span>
+              </span>
+              <b className="tf-leave-stat-value">{value}</b>
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="tf-leave-toolbar">
-      {view !== 'summary' ? <LeaveFilter statuses={filters} status={filter} onStatus={setFilter} when={when} onWhen={setWhen} /> : <span />}
-      <div className="tf-leave-views" role="group" aria-label="View">
-        <button type="button" aria-pressed={view === 'list'} className={view === 'list' ? 'is-active' : ''} onClick={() => setView('list')}><List size={14} /> List</button>
-        <button type="button" aria-pressed={view === 'calendar'} className={view === 'calendar' ? 'is-active' : ''} onClick={() => setView('calendar')}><CalendarDays size={14} /> Calendar</button>
-        {showSummary && <button type="button" aria-pressed={view === 'summary'} className={view === 'summary' ? 'is-active' : ''} onClick={() => setView('summary')}><BarChart3 size={14} /> Summary</button>}
-      </div>
+        {view !== 'summary' ? (
+          <div className="tf-leave-tools">
+            <label className="tf-leave-search">
+              <Search size={15} aria-hidden="true" />
+              <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name, type or reason" aria-label="Search leave requests" />
+            </label>
+            <LeaveFilter statuses={filters} status={filter} onStatus={setFilter} when={when} onWhen={setWhen} />
+          </div>
+        ) : <span />}
+        <div className="tf-leave-views" role="group" aria-label="View">
+          <button type="button" aria-pressed={view === 'list'} className={view === 'list' ? 'is-active' : ''} onClick={() => setView('list')}><List size={14} /> List</button>
+          <button type="button" aria-pressed={view === 'calendar'} className={view === 'calendar' ? 'is-active' : ''} onClick={() => setView('calendar')}><CalendarDays size={14} /> Calendar</button>
+          {showSummary && <button type="button" aria-pressed={view === 'summary'} className={view === 'summary' ? 'is-active' : ''} onClick={() => setView('summary')}><BarChart3 size={14} /> Summary</button>}
+        </div>
       </div>
 
       {loading ? (
@@ -596,7 +698,7 @@ export default function LeavePortal({ isAdmin = false, canSummary = false }) {
           <LeaveCalendar rows={visible} selected={selectedDay} onSelect={setSelectedDay} showNames={isAdmin} />
           {selectedDay && (
             <div style={{ display: 'grid', gap: 10 }}>
-              <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--tf-muted)' }}>{formatLeaveDate(selectedDay)}</div>
+              <div className="tf-leave-group"><span>{formatLeaveDate(selectedDay)}</span></div>
               {visible.filter((r) => r.start_date <= selectedDay && selectedDay <= r.end_date).map((r) => renderCard(r))}
               {!visible.some((r) => r.start_date <= selectedDay && selectedDay <= r.end_date) && (
                 <div style={{ fontSize: 13, color: 'var(--tf-muted)' }}>No leave on this day.</div>
@@ -605,13 +707,19 @@ export default function LeavePortal({ isAdmin = false, canSummary = false }) {
           )}
         </div>
       ) : visible.length === 0 ? (
-        <div style={{ display: 'grid', placeItems: 'center', gap: 8, padding: '40px 16px', border: '1px dashed var(--tf-border)', borderRadius: 14, color: 'var(--tf-muted)', textAlign: 'center' }}>
+        <div className="tf-leave-empty">
           <CalendarOff size={28} />
           <div style={{ fontSize: 14 }}>{rows.length ? 'No requests match these filters.' : isAdmin ? 'No leave requests yet.' : 'You have not requested any leave yet.'}</div>
+          {rows.length > 0 && <button type="button" className="btn btn-ghost btn-sm" onClick={clearAll}>Clear search and filters</button>}
         </div>
       ) : (
-        <div style={{ display: 'grid', gap: 10 }}>
-          {visible.map((r) => renderCard(r))}
+        <div className="tf-leave-list">
+          {groups.map(([key, list]) => (
+            <section key={key} className="tf-leave-section" aria-label={monthLabel(key)}>
+              <div className="tf-leave-group"><span>{monthLabel(key)}</span><em>{list.length}</em></div>
+              <div className="tf-leave-rows">{list.map((r) => renderCard(r))}</div>
+            </section>
+          ))}
         </div>
       )}
     </div>

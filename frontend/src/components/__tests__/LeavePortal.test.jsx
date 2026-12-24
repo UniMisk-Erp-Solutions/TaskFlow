@@ -138,4 +138,23 @@ describe('LeavePortal', () => {
     fireEvent.click(screen.getByRole('radio', { name: /Rejected/ }));
     expect(screen.queryByText('Past Person')).toBeNull();
   });
+
+  it('shows 30 sample requests with ?demo-leaves, without calling the server, and approves them locally', async () => {
+    window.history.replaceState(null, '', '/?demo-leaves');
+    try {
+      const { container } = render(<LeavePortal isAdmin />);
+      expect(await screen.findByText(/Showing 30 sample leave requests/)).toBeTruthy();
+      expect(get).not.toHaveBeenCalled();
+      expect(container.querySelectorAll('.tf-lr')).toHaveLength(30);
+      const pendingBefore = container.querySelectorAll('.tf-lr.is-pending').length;
+      expect(pendingBefore).toBeGreaterThan(0);
+      fireEvent.click(screen.getAllByText('Approve')[0]);
+      await waitFor(() => expect(container.querySelectorAll('.tf-lr.is-pending')).toHaveLength(pendingBefore - 1));
+      expect(patch).not.toHaveBeenCalled();
+      fireEvent.change(screen.getByLabelText('Search leave requests'), { target: { value: 'Kabir' } });
+      expect([...container.querySelectorAll('.tf-lr-name')].every((n) => n.textContent === 'Kabir Singh')).toBe(true);
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
 });

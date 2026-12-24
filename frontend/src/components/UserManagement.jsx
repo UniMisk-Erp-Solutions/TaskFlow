@@ -11,6 +11,7 @@ const ROLE_OPTIONS = [
 ];
 import { formatDate } from '../lib/dateFormat';
 import JoinRequests from './JoinRequests';
+import OrgRings from './OrgRings';
 import Pagination, { usePagination } from './Pagination';
 
 // Country dial codes for the mobile-number picker (India first / default).
@@ -506,6 +507,57 @@ function ChangePasswordModal({ user, onClose, onDone }) {
   );
 }
 
+const ROLE_NAMES = { admin: 'Admin', manager: 'Manager', employee: 'Employee' };
+
+/** Asks before a drag on the org rings changes someone's role. */
+function ConfirmRoleModal({ move, onCancel, onDone }) {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { setError(''); setLoading(false); }, [move]);
+  if (!move) return null;
+  const { user, role } = move;
+  const name = user.full_name || user.email;
+  const from = user.role === 'admin' || user.role === 'manager' ? user.role : 'employee';
+
+  async function confirm() {
+    setLoading(true);
+    setError('');
+    try {
+      await api.patch(`/admin/users/${user.id}`, { role });
+      if (onDone) await onDone();
+      onCancel();
+    } catch (err) {
+      setError(err.response?.data?.error || err.message || 'Failed to change role');
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="overlay" role="presentation">
+      <div className="modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-role-title">
+        <h2 id="confirm-role-title" style={{ fontSize: 16, marginBottom: 10 }}>Change role?</h2>
+        <p style={{ fontSize: 13, lineHeight: 1.6, color: 'var(--tf-muted)', margin: '0 0 8px' }}>
+          Are you sure you want to make <strong style={{ color: 'var(--tf-text)' }}>{name}</strong> {role === 'admin' ? 'an' : 'a'}{' '}
+          <strong style={{ color: 'var(--tf-text)' }}>{ROLE_NAMES[role]}</strong> instead of {from === 'admin' ? 'an' : 'a'} {ROLE_NAMES[from]}?
+        </p>
+        {role === 'admin' && (
+          <p style={{ fontSize: 12, color: 'var(--tf-muted)', margin: '0 0 8px' }}>Admins get full access to the workspace, including users and settings.</p>
+        )}
+        {from === 'manager' && (
+          <p style={{ fontSize: 12, color: 'var(--tf-muted)', margin: '0 0 8px' }}>Their teams will be removed, and those members will report straight to the admin.</p>
+        )}
+        {error && <div className="form-error" style={{ marginTop: 8 }}>{error}</div>}
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onCancel} disabled={loading}>Cancel</button>
+          <button type="button" className="btn btn-primary btn-sm" onClick={confirm} disabled={loading} autoFocus>
+            {loading ? <span className="spinner" /> : `Yes, make ${ROLE_NAMES[role].toLowerCase()}`}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function UserManagement() {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -514,6 +566,9 @@ export default function UserManagement() {
   const [pwUser, setPwUser] = useState(null);
   const [editUser, setEditUser] = useState(null);
   const [busyId, setBusyId] = useState(null);
+  const [roleMove, setRoleMove] = useState(null); // { user, role } waiting for confirmation
+  const { profile } = useAuth();
+  const orgName = profile?.organization_name || profile?.org?.name || '';
 
   async function loadWithRetry(attempts = 6) {
     setLoading(true);
@@ -560,6 +615,9 @@ export default function UserManagement() {
 
   return (
     <>
+    {(!loading || users.length > 0) && !error && (
+      <OrgRings users={users} orgName={orgName} onSelect={setEditUser} onAdd={() => setShowAdd(true)} onMove={(user, role) => setRoleMove({ user, role })} lockedId={profile?.id} />
+    )}
     <JoinRequests />
     <div style={{ border: '1px solid var(--tf-border)', borderRadius: 6, overflow: 'hidden', background: 'var(--tf-panel)' }}>
       <div
@@ -628,6 +686,7 @@ export default function UserManagement() {
       <AddUserModal open={showAdd} onClose={() => setShowAdd(false)} onCreated={loadWithRetry} />
       <EditUserModal user={editUser} onClose={() => setEditUser(null)} onDone={loadWithRetry} />
       <ChangePasswordModal user={pwUser} onClose={() => setPwUser(null)} onDone={loadWithRetry} />
+      <ConfirmRoleModal move={roleMove} onCancel={() => setRoleMove(null)} onDone={loadWithRetry} />
     </div>
     </>
   );

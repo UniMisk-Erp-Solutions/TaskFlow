@@ -29,10 +29,11 @@ import NotificationSettings from './components/NotificationSettings';
 import ProfilePage from './components/ProfilePage';
 import LeavePortal from './components/LeavePortal';
 import ChatPage from './components/ChatPage';
-import FileExplorer from './components/FileExplorer';
 import { AddUserPage, ApprovalsPage, AssignTaskPage, TeamsPage, useManagerTeams } from './components/ManagerPanels';
 import { lazy, Suspense } from 'react';
 const WhiteboardPage = lazy(() => import('./components/WhiteboardPage'));
+// The Files page (uploads, previews, ZIP) is large: it loads the first time someone opens Files.
+const FileExplorer = lazy(() => import('./components/FileExplorer'));
 
 // `tone` only changes the look in the light theme (pastel tiles, one black tile).
 function Stat({ label, value, color, icon: Icon, tone = 'white' }) {
@@ -237,7 +238,7 @@ export default function EmployeeDashboard({ role = 'employee' }) {
             <h1 style={{ fontSize: 28, fontWeight: 600, color: 'var(--tf-text)', letterSpacing: '-0.02em', fontFamily: 'var(--font-display)' }}>
               {page === 'tasks' ? (
                 <span className="employee-greeting-lines">
-                  <span>{greeting()},</span>
+                  <span>{greeting()},</span>{' '}
                   <span>{profile?.full_name?.split(' ')[0] || 'there'}</span>
                 </span>
               ) : page === 'kanban' ? 'Kanban Board' : page === 'timer' ? 'Timer Analytics' : page === 'calender' ? 'Calendar' : page === 'meetings' ? 'Meetings' : page === 'projects' ? 'Projects' : page === 'chat' ? 'Chat' : page === 'files' ? 'Files' : page === 'whiteboard' ? 'Whiteboard' : page === 'leave' ? 'Leave Portal' : page === 'profile' ? 'Profile' : page === 'reviews' ? 'Approvals' : page === 'assign' ? 'Team Tasks' : page === 'team' ? 'Teams' : page === 'people' ? 'Add User' : 'Notifications'}
@@ -281,7 +282,7 @@ export default function EmployeeDashboard({ role = 'employee' }) {
         {page === 'profile' && <ProfilePage key={refreshKey} />}
         {page === 'leave' && <LeavePortal key={refreshKey} canSummary={isManager} />}
         {page === 'chat' && <ChatPage key={refreshKey} />}
-        {page === 'files' && <FileExplorer key={refreshKey} />}
+        {page === 'files' && <Suspense fallback={<div className="spinner" style={{ width: 22, height: 22 }} />}><FileExplorer key={refreshKey} /></Suspense>}
         {page === 'whiteboard' && <Suspense fallback={<div className="spinner" style={{ width: 22, height: 22 }} />}><WhiteboardPage key={refreshKey} /></Suspense>}
 
         {page !== 'notifications' && page !== 'timer' && page !== 'profile' && page !== 'chat' && page !== 'files' && page !== 'whiteboard' && page !== 'leave' && !isManagerPage && page !== 'meetings' && (
@@ -308,6 +309,8 @@ export default function EmployeeDashboard({ role = 'employee' }) {
               borderRadius: 18,
               background: 'var(--tf-panel)',
               padding: '24px 28px',
+              maxWidth: 720,
+              margin: '0 auto',
             }}
           >
             <NotificationSettings key={refreshKey} />

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { PanelLeftClose, PanelLeftOpen, LayoutDashboard, CheckSquare, Mail, LogOut, Users, CalendarDays, FolderKanban, Bell, Columns, Timer, UserRound, MessageCircle, FolderOpen, PenLine, Menu, ChevronLeft, CalendarOff, UsersRound, UserPlus, Video, ClipboardCheck, ClipboardList } from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen, LayoutDashboard, CheckSquare, Mail, LogOut, Users, CalendarDays, FolderKanban, Bell, Columns, Timer, MessageCircle, FolderOpen, PenLine, Menu, ChevronLeft, CalendarOff, UsersRound, UserPlus, Video, ClipboardCheck, ClipboardList } from 'lucide-react';
+import UserAvatar from './UserAvatar';
 import { useAuth } from '../AuthContext';
 import { useChatUnread } from '../useChatUnread';
 
@@ -18,7 +19,6 @@ const ADMIN_NAV = [
   { id: 'leave', icon: CalendarOff, label: 'Leave' },
   { id: 'notifications', icon: Bell, label: 'Notifications' },
   { id: 'email', icon: Mail, label: 'Reminders' },
-  { id: 'profile', icon: UserRound, label: 'Profile' },
 ];
 
 const EMPLOYEE_NAV = [
@@ -33,7 +33,6 @@ const EMPLOYEE_NAV = [
   { id: 'whiteboard', icon: PenLine, label: 'Whiteboard' },
   { id: 'leave', icon: CalendarOff, label: 'Leave' },
   { id: 'notifications', icon: Bell, label: 'Notifications' },
-  { id: 'profile', icon: UserRound, label: 'Profile' },
 ];
 
 const MANAGER_NAV = [
@@ -266,26 +265,9 @@ export default function Sidebar({ active, onNav, role = 'admin' }) {
       </ScrollingNav>
 
       <div style={{ padding: '12px', borderTop: '1px solid var(--tf-border)' }}>
-        <div style={{ padding: '8px 10px', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 10, borderRadius: 11, background: active === 'profile' ? 'var(--tf-pearl)' : 'transparent' }}>
-          <button type="button" onClick={() => navigate('profile')} aria-label="Open profile" style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 0, padding: 0, textAlign: 'left', border: 'none', borderRadius: 8, cursor: 'pointer', background: 'transparent' }}>
-          <div
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: '50%',
-              background: 'var(--tf-pearl)',
-              border: '1px solid var(--tf-border)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: 13,
-              fontWeight: 600,
-              color: 'var(--tf-text)',
-              flexShrink: 0,
-            }}
-          >
-            {(profile?.full_name || 'A')[0].toUpperCase()}
-          </div>
+        <div className={`taskflow-sidebar-user${active === 'profile' ? ' is-active' : ''}`} style={{ padding: '8px 10px', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 10, borderRadius: 11, background: active === 'profile' ? 'var(--tf-pearl)' : 'transparent' }}>
+          <button type="button" onClick={() => navigate('profile')} aria-label="Open your profile" aria-current={active === 'profile' ? 'page' : undefined} title="Your profile" style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 0, padding: 0, textAlign: 'left', border: 'none', borderRadius: 8, cursor: 'pointer', background: 'transparent' }}>
+          <UserAvatar profile={profile} size={36} />
           <div className="taskflow-sidebar-user-copy" style={{ overflow: 'hidden', flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--tf-text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {profile?.full_name || 'Admin'}

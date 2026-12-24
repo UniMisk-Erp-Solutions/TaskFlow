@@ -112,6 +112,7 @@ export default function TaskCard({ task, onUpdateStatus, onSubmit, onOpenDetail,
         <StatusBadge status={task.status} />
         {task.due_date && (
           <div
+            className={overdue ? 'tf-overdue-date' : undefined}
             style={{
               display: 'flex',
               alignItems: 'center',

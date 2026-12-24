@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { X, Pencil, Plus } from 'lucide-react';
 import api from '../api';
 import supabase from '../supabaseClient';
+import { realtimeOff } from '../realtimeState';
 import MultiEmployeeSelect from './MultiEmployeeSelect';
 import ProjectSelect from './ProjectSelect';
 import StatusBadge, { PriorityBadge } from './StatusBadge';
@@ -184,7 +185,7 @@ export default function TaskDetailModal({
   // Realtime subscription for this task's history entries.
   useEffect(() => {
     if (!open || !task?.id) return undefined;
-    if (import.meta.env.VITE_DISABLE_REALTIME === 'true') return undefined;
+    if (realtimeOff()) return undefined;
     const channel = supabase
       .channel(`task-history:${task.id}:${Math.random().toString(36).slice(2)}`)
       .on(

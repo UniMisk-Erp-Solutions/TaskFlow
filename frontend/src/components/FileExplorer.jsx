@@ -1,18 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { zipSync } from 'fflate';
 import { downloadFromApi, fetchFileBlob, fileErrorMessage, previewKind, saveBlob } from '../lib/fileAccess';
 import FilePreviewModal from './FilePreviewModal';
 import {
   ChevronRight, Download, File as FileIcon, FileImage, FileText, FileArchive, FileVideo, FileAudio, FolderPlus,
   Folder, Eye, Globe, Home, Info, Lock, Pencil, Search, Trash2, Upload, X, ArrowUp, FileSpreadsheet, History, Plus, FolderUp,
+  LayoutGrid, List as ListIcon, Shapes, Layers,
 } from 'lucide-react';
 import api from '../api';
 import supabase from '../supabaseClient';
 import { useAuth } from '../AuthContext';
 import { useLiveRefresh } from '../useRealtime';
 import Pagination, { usePagination } from './Pagination';
-import SelectMenu from './SelectMenu';
 
 function formatSize(bytes) {
   if (!bytes) return '—';
@@ -74,6 +73,28 @@ function iconFor(item) {
   return FileIcon;
 }
 
+// What kind of item this is, for its colour and the type tiles above the list.
+export function categoryOf(item) {
+  if (item.kind === 'folder') return 'folder';
+  const type = item.content_type || '';
+  const name = (item.name || '').toLowerCase();
+  if (type.startsWith('image/') || /\.(png|jpe?g|gif|webp|svg|heic|bmp)$/.test(name)) return 'image';
+  if (type.startsWith('video/') || type.startsWith('audio/') || /\.(mp4|mov|webm|mkv|avi|mp3|wav|m4a|ogg)$/.test(name)) return 'media';
+  if (type === 'application/pdf' || type.startsWith('text/') || /\.(pdf|docx?|xlsx?|pptx?|txt|csv|md|rtf|odt|ods|key|pages|numbers)$/.test(name)) return 'doc';
+  return 'other';
+}
+
+const CATEGORIES = [
+  { key: 'folder', label: 'Folders', icon: Folder },
+  { key: 'doc', label: 'Documents', icon: FileText },
+  { key: 'image', label: 'Images', icon: FileImage },
+  { key: 'media', label: 'Media', icon: FileVideo },
+  { key: 'other', label: 'Other', icon: Shapes },
+];
+
+const VIEW_KEY = 'taskflow:files-view';
+const readView = () => { try { return localStorage.getItem(VIEW_KEY) === 'grid' ? 'grid' : 'list'; } catch { return 'list'; } };
+
 function VisibilityBadge({ visibility, onClick, disabled }) {
   const isPublic = visibility === 'public';
   const Icon = isPublic ? Globe : Lock;
@@ -89,9 +110,9 @@ function VisibilityBadge({ visibility, onClick, disabled }) {
 }
 
 const ACCESS_OPTIONS = [
-  { value: 'all', label: 'Public & private' },
-  { value: 'public', label: 'Public only' },
-  { value: 'private', label: 'Private only' },
+  { value: 'all', label: 'Public & private', icon: Layers },
+  { value: 'public', label: 'Public only', icon: Globe },
+  { value: 'private', label: 'Private only', icon: Lock },
 ];
 
 // Operating-system junk that should never be uploaded with a folder.
@@ -222,6 +243,9 @@ export default function FileExplorer() {
   const [access, setAccess] = useState('all'); // all | public | private
   const [uploadVisibility, setUploadVisibility] = useState('public');
   const [query, setQuery] = useState('');
+  const [viewMode, setViewModeState] = useState(readView); // list | grid, remembered on this device
+  const setViewMode = (mode) => { setViewModeState(mode); try { localStorage.setItem(VIEW_KEY, mode); } catch { /* private mode */ } };
+  const [typeFilter, setTypeFilter] = useState(''); // '' = every type, else a CATEGORIES key
   const [searchResults, setSearchResults] = useState(null);
   const [dragOver, setDragOver] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -258,12 +282,24 @@ export default function FileExplorer() {
   const draggedRef = useRef(null); // { kind, id, name } while an item is dragged inside the explorer
   const [dropTarget, setDropTarget] = useState(null); // folder id, '__root__' or null
 
+  const lastListing = useRef('');
   const load = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
     try {
       const { data: payload } = await api.get('/drive', { params: folderId ? { folder_id: folderId } : {} });
-      setData(payload);
-      setError('');
+      // Never trust the shape: a proxy, mock or older API can answer with something else (e.g. []).
+      const ok = payload && typeof payload === 'object' && !Array.isArray(payload);
+      // The 8-second background refresh usually brings the same listing back: keep the current one so nothing re-renders.
+      const signature = `${folderId || ''}|${JSON.stringify(payload)}`;
+      if (silent && ok && signature === lastListing.current) return;
+      lastListing.current = signature;
+      setData({
+        ...(ok ? payload : {}),
+        breadcrumbs: Array.isArray(payload?.breadcrumbs) ? payload.breadcrumbs : [],
+        folders: Array.isArray(payload?.folders) ? payload.folders : [],
+        files: Array.isArray(payload?.files) ? payload.files : [],
+      });
+      setError(ok ? '' : 'The file service returned an unexpected response.');
     } catch (err) {
       if (err.response?.status === 404 && folderId) {
         // The folder was removed or made private while we were inside it.
@@ -277,30 +313,38 @@ export default function FileExplorer() {
   }, [folderId, setFolderId]);
 
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => { setTypeFilter(''); }, [folderId]);
   useLiveRefresh(useCallback(() => { if (!busy && !query) void load({ silent: true }); }, [load, busy, query]), 8000);
 
   // Debounced search across everything this person may see.
   useEffect(() => {
     const term = query.trim();
     if (term.length < 2) { setSearchResults(null); return undefined; }
+    let stale = false;
     const timer = window.setTimeout(async () => {
       try {
         const { data: found } = await api.get('/drive/search', { params: { q: term } });
-        setSearchResults(found);
-      } catch { setSearchResults({ folders: [], files: [] }); }
+        if (!stale) setSearchResults(found);
+      } catch { if (!stale) setSearchResults({ folders: [], files: [] }); }
     }, 250);
-    return () => window.clearTimeout(timer);
+    return () => { stale = true; window.clearTimeout(timer); };
   }, [query]);
 
   const showing = searchResults || data;
-  const items = useMemo(() => {
+  const visible = useMemo(() => {
     const all = [...(showing.folders || []), ...(showing.files || [])];
     return all
       .filter((item) => (filter === 'mine' ? item.is_owner : filter === 'shared' ? !item.is_owner : true))
       .filter((item) => access === 'all' || item.visibility === access);
   }, [showing, filter, access]);
+  const typeCounts = useMemo(() => {
+    const counts = { folder: 0, doc: 0, image: 0, media: 0, other: 0 };
+    visible.forEach((item) => { counts[categoryOf(item)] += 1; });
+    return counts;
+  }, [visible]);
+  const items = useMemo(() => (typeFilter ? visible.filter((item) => categoryOf(item) === typeFilter) : visible), [visible, typeFilter]);
 
-  const paging = usePagination(items, { resetKey: `${folderId}|${filter}|${access}|${query.trim()}` });
+  const paging = usePagination(items, { resetKey: `${folderId}|${filter}|${access}|${typeFilter}|${query.trim()}` });
 
   // Folder sizes. The API sends a folder's total when it can; otherwise the totals are added up here by walking the folder.
   const sizeCache = useRef(new Map()); // folder id -> 'loading' | { bytes, files, partial }
@@ -381,6 +425,7 @@ export default function FileExplorer() {
         }
       });
       setBusy('Building ZIP…');
+      const { zipSync } = await import('fflate');
       saveBlob(new Blob([zipSync(entries)], { type: 'application/zip' }), `${cleanFolderName(item.name) || 'folder'}.zip`);
       if (failed.length) setError(`${failed.length} file${failed.length === 1 ? '' : 's'} could not be added to the ZIP: ${failed.slice(0, 5).join(', ')}${failed.length > 5 ? '…' : ''}`);
     } catch (err) {
@@ -768,6 +813,44 @@ export default function FileExplorer() {
     }
   }
 
+  // Dragging an item you own onto a folder moves it; used by list rows and grid cards alike.
+  function itemDragProps(item) {
+    return {
+      draggable: Boolean(item.is_owner),
+      onDragStart: (e) => {
+        if (!item.is_owner) return;
+        draggedRef.current = { kind: item.kind, id: item.id, name: item.name, parentId: searchResults ? undefined : folderId };
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', item.name);
+      },
+      onDragEnd: () => { draggedRef.current = null; setDropTarget(null); },
+      ...(item.kind === 'folder' ? dropProps(item.id) : {}),
+    };
+  }
+
+  function itemActions(item) {
+    return (
+      <>
+        {(item.is_owner || isAdmin) && <button type="button" className="fx-icon-btn" onClick={() => showHistory(item)} aria-label={`History of ${item.name}`} title="History"><History size={15} /></button>}
+        {isAdmin && item.details && <button type="button" className="fx-icon-btn" onClick={() => setProperties(item)} aria-label={`Properties of ${item.name}`} title="Properties"><Info size={15} /></button>}
+        {item.kind === 'file' && previewKind(item.content_type, item.name, item.size_bytes) && <button type="button" className="fx-icon-btn" onClick={() => previewOnly(item)} aria-label={`Preview ${item.name}`} title="Preview"><Eye size={15} /></button>}
+        {item.kind === 'folder' && <button type="button" className="fx-icon-btn" onClick={() => downloadFolder(item)} aria-label={`Download ${item.name} as ZIP`} title="Download folder as ZIP"><Download size={15} /></button>}
+        {item.kind === 'file' && <button type="button" className="fx-icon-btn" onClick={() => downloadFile(item)} aria-label={`Download ${item.name}`} title="Download"><Download size={15} /></button>}
+        {item.is_owner && <button type="button" className="fx-icon-btn" onClick={() => openEdit(item)} aria-label={`Edit ${item.name}`} title="Edit name and access"><Pencil size={15} /></button>}
+        {(item.is_owner || (isAdmin && item.visibility === 'public')) && (
+          <button type="button" className="fx-icon-btn is-danger" onClick={() => removeItem(item)} aria-label={`Delete ${item.name}`} title="Delete"><Trash2 size={15} /></button>
+        )}
+      </>
+    );
+  }
+
+  const openItem = (item) => (item.kind === 'folder' ? enterFolder(item.id) : openFile(item));
+  const sizeLabel = (item) => (item.kind === 'folder' ? folderSizeLabel(item) : formatSize(item.size_bytes));
+  const emptyMessage = searchResults ? 'Nothing matches your search.'
+    : typeFilter ? `No ${CATEGORIES.find((c) => c.key === typeFilter)?.label.toLowerCase()} here.`
+      : access !== 'all' ? `No ${access} items here.`
+        : filter === 'shared' ? 'No one has shared anything here yet.' : 'This folder is empty. Upload files or drag them here.';
+
   const parentCrumb = data.breadcrumbs.length > 1 ? data.breadcrumbs[data.breadcrumbs.length - 2].id : null;
   const inFolder = Boolean(folderId);
 
@@ -791,6 +874,7 @@ export default function FileExplorer() {
           ))}
         </nav>
         <div className="fx-actions">
+          <span className="fx-newlabel" aria-hidden="true">New uploads</span>
           <div className="fx-segmented" role="group" aria-label="New items are">
             <button type="button" className={uploadVisibility === 'private' ? 'is-active' : ''} aria-pressed={uploadVisibility === 'private'} onClick={() => setUploadVisibility('private')} title="New uploads and folders are only visible to you"><Lock size={13} aria-hidden="true" /> Private</button>
             <button type="button" className={uploadVisibility === 'public' ? 'is-active' : ''} aria-pressed={uploadVisibility === 'public'} onClick={() => setUploadVisibility('public')} title="New uploads and folders are visible to your whole organization"><Globe size={13} aria-hidden="true" /> Public</button>
@@ -818,9 +902,30 @@ export default function FileExplorer() {
         </div>
       </div>
 
+      <div className="fx-topbar">
       <div className="fx-tabs" role="tablist" aria-label="Files view">
         <button type="button" role="tab" aria-selected={view === 'files'} className={view === 'files' ? 'is-active' : ''} onClick={() => setView('files')}><Folder size={14} aria-hidden="true" /> Files</button>
         <button type="button" role="tab" aria-selected={view === 'activity'} className={view === 'activity' ? 'is-active' : ''} onClick={() => showHistory(null)}><History size={14} aria-hidden="true" /> Activity log</button>
+      </div>
+      {view !== 'activity' && (<>
+        <label className="fx-search">
+          <Search size={15} aria-hidden="true" />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search files and folders" aria-label="Search files and folders" />
+          {query && <button type="button" onClick={() => setQuery('')} aria-label="Clear search"><X size={14} /></button>}
+        </label>
+        <div className="fx-show">
+          <div className="fx-segmented" role="group" aria-label="Show">
+            {[['all', 'All'], ['mine', 'Mine'], ['shared', 'Shared with me']].map(([key, label]) => (
+              <button type="button" key={key} className={filter === key ? 'is-active' : ''} aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}</button>
+            ))}
+          </div>
+          <div className="fx-segmented fx-access-icons" role="group" aria-label="Filter by access">
+            {ACCESS_OPTIONS.map(({ value, label, icon: AccessIcon }) => (
+              <button type="button" key={value} className={access === value ? 'is-active' : ''} aria-pressed={access === value} aria-label={label} title={label} onClick={() => setAccess(value)}><AccessIcon size={15} aria-hidden="true" /></button>
+            ))}
+          </div>
+        </div>
+      </>)}
       </div>
 
       {view === 'activity' ? (
@@ -865,21 +970,25 @@ export default function FileExplorer() {
           <Pagination page={activityPaging.page} pageCount={activityPaging.pageCount} total={activityPaging.total} pageSize={activityPaging.pageSize} onPage={activityPaging.setPage} />
         </div>
       ) : (<>
-      <div className="fx-filterbar">
-        <label className="fx-search">
-          <Search size={15} aria-hidden="true" />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search files and folders" aria-label="Search files and folders" />
-          {query && <button type="button" onClick={() => setQuery('')} aria-label="Clear search"><X size={14} /></button>}
-        </label>
-        <div className="fx-show">
-          <div className="fx-segmented" role="group" aria-label="Show">
-            {[['all', 'All'], ['mine', 'Mine'], ['shared', 'Shared with me']].map(([key, label]) => (
-              <button type="button" key={key} className={filter === key ? 'is-active' : ''} aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}</button>
-            ))}
-          </div>
-          <div className="fx-access">
-            <SelectMenu value={access} onChange={setAccess} options={ACCESS_OPTIONS} ariaLabel="Filter by access" />
-          </div>
+      <div className="fx-overview">
+        <div className="fx-types" role="group" aria-label="Show by type">
+          {CATEGORIES.map(({ key, label, icon: TypeIcon }) => (
+            <button
+              type="button"
+              key={key}
+              className={`fx-type-tile is-${key}${typeFilter === key ? ' is-active' : ''}`}
+              aria-pressed={typeFilter === key}
+              onClick={() => setTypeFilter((current) => (current === key ? '' : key))}
+              title={typeFilter === key ? 'Show every type' : `Show only ${label.toLowerCase()}`}
+            >
+              <span className={`fx-type is-${key}`} aria-hidden="true"><TypeIcon size={16} /></span>
+              <span className="fx-type-tile-text"><strong>{typeCounts[key]}</strong><small>{label}</small></span>
+            </button>
+          ))}
+        </div>
+        <div className="fx-viewswitch" role="group" aria-label="Layout">
+          <button type="button" className={viewMode === 'list' ? 'is-active' : ''} aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')} aria-label="List view" title="List view"><ListIcon size={16} /></button>
+          <button type="button" className={viewMode === 'grid' ? 'is-active' : ''} aria-pressed={viewMode === 'grid'} onClick={() => setViewMode('grid')} aria-label="Grid view" title="Grid view"><LayoutGrid size={16} /></button>
         </div>
       </div>
 
@@ -898,6 +1007,38 @@ export default function FileExplorer() {
 
       {loading ? (
         <div className="fx-empty"><span className="spinner" /></div>
+      ) : viewMode === 'grid' ? (
+        <div className="fx-grid" aria-label="Files and folders">
+          {inFolder && !searchResults && (
+            <button type="button" className={`fx-card fx-card-up${dropTarget === (parentCrumb ?? '__root__') ? ' is-drop-target' : ''}`} onClick={() => enterFolder(parentCrumb)} {...dropProps(parentCrumb)}>
+              <span className="fx-type is-up" aria-hidden="true"><ArrowUp size={18} /></span>
+              <span className="fx-card-name">Back to {parentCrumb ? 'parent folder' : 'My files'}</span>
+            </button>
+          )}
+          {paging.pageItems.map((item) => {
+            const Icon = iconFor(item);
+            const category = categoryOf(item);
+            return (
+              <div
+                key={`${item.kind}-${item.id}`}
+                className={`fx-card is-${category}${item.is_owner ? ' is-draggable' : ''}${item.kind === 'folder' && dropTarget === item.id ? ' is-drop-target' : ''}`}
+                {...itemDragProps(item)}
+              >
+                <button type="button" className="fx-card-open" onClick={() => openItem(item)} title={item.name}>
+                  <span className="fx-card-art" aria-hidden="true"><span className={`fx-type is-${category}`}><Icon size={22} /></span></span>
+                  <span className="fx-card-name">{item.name}</span>
+                  <span className="fx-card-meta">{sizeLabel(item)} · {formatDate(item.created_at)}</span>
+                </button>
+                <div className="fx-card-foot">
+                  <VisibilityBadge visibility={item.visibility} disabled={!item.is_owner} onClick={() => toggleVisibility(item)} />
+                  <span className="fx-card-owner">{item.is_owner ? 'You' : item.owner_name}</span>
+                </div>
+                <div className="fx-card-actions">{itemActions(item)}</div>
+              </div>
+            );
+          })}
+          {!items.length && <div className="fx-empty"><Folder size={30} aria-hidden="true" /><p>{emptyMessage}</p></div>}
+        </div>
       ) : (
         <div className="fx-list" role="table" aria-label="Files and folders">
           <div className="fx-row fx-head" role="row">
@@ -916,42 +1057,24 @@ export default function FileExplorer() {
                 className={`fx-row${item.is_owner ? ' is-draggable' : ''}${item.kind === 'folder' && dropTarget === item.id ? ' is-drop-target' : ''}`}
                 role="row"
                 key={`${item.kind}-${item.id}`}
-                draggable={Boolean(item.is_owner)}
-                onDragStart={(e) => {
-                  if (!item.is_owner) return;
-                  draggedRef.current = { kind: item.kind, id: item.id, name: item.name, parentId: searchResults ? undefined : folderId };
-                  e.dataTransfer.effectAllowed = 'move';
-                  e.dataTransfer.setData('text/plain', item.name);
-                }}
-                onDragEnd={() => { draggedRef.current = null; setDropTarget(null); }}
-                {...(item.kind === 'folder' ? dropProps(item.id) : {})}
+                {...itemDragProps(item)}
               >
                 <span className="fx-name" role="cell">
-                  <Icon size={18} aria-hidden="true" className={item.kind === 'folder' ? 'is-folder' : ''} />
-                  <button type="button" className="fx-open" onClick={() => (item.kind === 'folder' ? enterFolder(item.id) : openFile(item))} title={item.name}>{item.name}</button>
+                  <span className={`fx-type is-${categoryOf(item)}`} aria-hidden="true"><Icon size={16} className={item.kind === 'folder' ? 'is-folder' : ''} /></span>
+                  <button type="button" className="fx-open" onClick={() => openItem(item)} title={item.name}>{item.name}</button>
                 </span>
                 <span role="cell" className="fx-muted">{item.is_owner ? 'You' : item.owner_name}</span>
                 <span role="cell"><VisibilityBadge visibility={item.visibility} disabled={!item.is_owner} onClick={() => toggleVisibility(item)} /></span>
-                <span role="cell" className="fx-muted">{item.kind === 'folder' ? folderSizeLabel(item) : formatSize(item.size_bytes)}</span>
+                <span role="cell" className="fx-muted">{sizeLabel(item)}</span>
                 <span role="cell" className="fx-muted">{formatDate(item.created_at)}</span>
-                <span role="cell" className="fx-col-actions">
-                  {(item.is_owner || isAdmin) && <button type="button" className="fx-icon-btn" onClick={() => showHistory(item)} aria-label={`History of ${item.name}`} title="History"><History size={15} /></button>}
-                  {isAdmin && item.details && <button type="button" className="fx-icon-btn" onClick={() => setProperties(item)} aria-label={`Properties of ${item.name}`} title="Properties"><Info size={15} /></button>}
-                  {item.kind === 'file' && previewKind(item.content_type, item.name, item.size_bytes) && <button type="button" className="fx-icon-btn" onClick={() => previewOnly(item)} aria-label={`Preview ${item.name}`} title="Preview"><Eye size={15} /></button>}
-                  {item.kind === 'folder' && <button type="button" className="fx-icon-btn" onClick={() => downloadFolder(item)} aria-label={`Download ${item.name} as ZIP`} title="Download folder as ZIP"><Download size={15} /></button>}
-                  {item.kind === 'file' && <button type="button" className="fx-icon-btn" onClick={() => downloadFile(item)} aria-label={`Download ${item.name}`} title="Download"><Download size={15} /></button>}
-                  {item.is_owner && <button type="button" className="fx-icon-btn" onClick={() => openEdit(item)} aria-label={`Edit ${item.name}`} title="Edit name and access"><Pencil size={15} /></button>}
-                  {(item.is_owner || (profile?.role === 'admin' && item.visibility === 'public')) && (
-                    <button type="button" className="fx-icon-btn is-danger" onClick={() => removeItem(item)} aria-label={`Delete ${item.name}`} title="Delete"><Trash2 size={15} /></button>
-                  )}
-                </span>
+                <span role="cell" className="fx-col-actions">{itemActions(item)}</span>
               </div>
             );
           })}
           {!items.length && (
             <div className="fx-empty">
               <Folder size={30} aria-hidden="true" />
-              <p>{searchResults ? 'Nothing matches your search.' : access !== 'all' ? `No ${access} items here.` : filter === 'shared' ? 'No one has shared anything here yet.' : 'This folder is empty. Upload files or drag them here.'}</p>
+              <p>{emptyMessage}</p>
             </div>
           )}
         </div>

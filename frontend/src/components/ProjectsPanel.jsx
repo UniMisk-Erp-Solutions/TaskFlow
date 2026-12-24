@@ -1,11 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Archive, ArchiveRestore, ChevronDown, ChevronRight, FolderKanban, Pencil, Plus } from 'lucide-react';
 import OverviewUnified from './OverviewUnified';
 
+// Five tones cycled by position: in a 3-column grid no two neighbouring tiles (side by side or stacked) share a colour.
+const PROJECT_TONES = ['lime', 'lavender', 'sky', 'yellow', 'mint'];
+
 function ProgressBar({ pct }) {
   return (
-    <div style={{ height: 6, background: 'var(--color-divider-soft)', borderRadius: 3, overflow: 'hidden', marginTop: 8 }}>
+    <div className="tf-project-bar" style={{ height: 6, background: 'var(--color-divider-soft)', borderRadius: 3, overflow: 'hidden', marginTop: 8 }}>
       <div
+        className="tf-project-bar-fill"
         style={{
           height: '100%',
           width: `${pct}%`,
@@ -153,6 +157,46 @@ export default function ProjectsPanel({
     setExpandedId((cur) => (cur === id ? null : id));
   }
 
+  // A project opened near the bottom of the screen would unfold out of sight: once it has opened, bring it into view
+  // (its top just under the header) unless it already fits on screen.
+  const cardRefs = useRef({});
+  useEffect(() => {
+    if (!expandedId) return undefined;
+    const frame = requestAnimationFrame(() => {
+      const el = cardRefs.current[expandedId];
+      if (!el || typeof el.getBoundingClientRect !== 'function') return;
+      const rect = el.getBoundingClientRect();
+      const fits = rect.top >= 0 && rect.bottom <= window.innerHeight;
+      if (fits) return;
+      const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      el.scrollIntoView?.({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [expandedId]);
+
+  // Close the open project on a click in empty space, or on Esc. Clicks inside the open card, on another project card
+  // (it opens that one instead) or inside any pop-up (task details, forms) leave it open.
+  useEffect(() => {
+    if (!expandedId) return undefined;
+    const onPointerDown = (event) => {
+      const target = event.target;
+      if (!(target instanceof Element) || !target.isConnected) return;
+      if (target.closest('.tf-project-card, .overlay, .modal, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return;
+      setExpandedId(null);
+    };
+    const onKeyDown = (event) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (document.querySelector('.overlay, [role="dialog"], [role="alertdialog"]')) return; // Esc closes the pop-up first
+      setExpandedId(null);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [expandedId]);
+
   const hideDelete = !(onDeleteTask || onDeleteMeeting);
 
   if (loading) {
@@ -164,7 +208,7 @@ export default function ProjectsPanel({
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 980 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }} className="tf-projects-panel">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
         <div>
           <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--tf-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
@@ -261,8 +305,8 @@ export default function ProjectsPanel({
           <div style={{ fontSize: 15, color: 'var(--tf-muted)' }}>No projects yet. Create one to organize tasks and meetings.</div>
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {projects.map((p) => {
+        <div className="tf-project-list" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {projects.map((p, index) => {
             const pr = progressById[p.id];
             const pct = pr?.percent_complete ?? 0;
             const expanded = expandedId === p.id;
@@ -278,6 +322,8 @@ export default function ProjectsPanel({
             return (
               <div
                 key={p.id}
+                ref={(el) => { cardRefs.current[p.id] = el; }}
+                className={`tf-project-card tone-${PROJECT_TONES[index % PROJECT_TONES.length]}${expanded ? ' is-open' : ''}`}
                 style={{
                   border: '1px solid var(--tf-border)',
                   borderRadius: 18,
@@ -285,7 +331,7 @@ export default function ProjectsPanel({
                   overflow: 'hidden',
                 }}
               >
-                <div style={{ position: 'relative' }}>
+                <div className="tf-project-head" style={{ position: 'relative' }}>
                 {canManage && (
                   <div className="project-actions" style={{ position: 'absolute', top: 14, right: 16, display: 'flex', gap: 6, zIndex: 1 }}>
                     <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={() => openEdit(p)} aria-label={`Edit project ${p.name}`} title="Edit project">
@@ -313,11 +359,14 @@ export default function ProjectsPanel({
                 >
                   {expanded ? <ChevronDown size={20} color="var(--tf-muted)" style={{ marginTop: 2 }} /> : <ChevronRight size={20} color="var(--tf-muted)" style={{ marginTop: 2 }} />}
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 17, fontWeight: 600, color: 'var(--tf-text)', letterSpacing: '-0.015em' }}>{p.name}</div>
+                    <div className="tf-project-name" style={{ fontSize: 17, fontWeight: 600, color: 'var(--tf-text)', letterSpacing: '-0.015em' }}>
+                      <span className="tf-project-chip" aria-hidden="true"><FolderKanban size={16} /></span>
+                      <span>{p.name}</span>
+                    </div>
                     {p.description && (
                       <div style={{ fontSize: 14, color: 'var(--tf-muted)', marginTop: 6, lineHeight: 1.47 }}>{p.description}</div>
                     )}
-                    <div style={{ marginTop: 12, fontSize: 13, color: 'var(--tf-muted)' }}>
+                    <div className="tf-project-meta" style={{ marginTop: 12, fontSize: 13, color: 'var(--tf-muted)' }}>
                       {pr ? (
                         <>
                           <span>
@@ -335,7 +384,7 @@ export default function ProjectsPanel({
                 </div>
 
                 {expanded && (
-                  <div style={{ padding: '0 14px 16px', borderTop: '1px solid var(--tf-border)', background: 'var(--tf-pearl)' }}>
+                  <div className="tf-project-body" style={{ padding: '0 14px 16px', borderTop: '1px solid var(--tf-border)', background: 'var(--tf-pearl)' }}>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, padding: '14px 6px 10px' }}>
                       {onAddTaskForProject && (
                         <button type="button" className="btn btn-primary btn-sm" onClick={() => onAddTaskForProject(p.id)}>

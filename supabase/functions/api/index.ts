@@ -5,6 +5,11 @@ import {
   type GhFetch, type GithubHooks,
 } from "./github.ts";
 import { accessState, TRIAL_DAYS, validateInquiry, type OrgBilling } from "./billing.ts";
+import {
+  ACCESS_TOKEN_TTL_S, authServerMetadata, GRANT_TTL_S, handleRpc, isAllowedRedirectUri, MCP_SCOPE, pkceMatches,
+  protectedResourceMetadata, randomToken, REFRESH_TOKEN_TTL_S, sha256Hex, validateRegistration, wwwAuthenticate,
+  type McpUser,
+} from "./mcp.ts";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Inlined push module. Nothing here loads Node-only npm modules at module
@@ -339,8 +344,11 @@ async function handleNotificationRoutes(
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  // mcp-* headers: browser-based MCP clients (and the MCP Inspector) send them on every request to /mcp.
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, mcp-protocol-version, mcp-session-id, last-event-id",
   "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
+  // MCP clients read WWW-Authenticate on a 401 to find the OAuth server.
+  "Access-Control-Expose-Headers": "WWW-Authenticate, Mcp-Session-Id",
 };
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -2157,6 +2165,57 @@ async function handleAuthMe(req: Request) {
   return json({ ...data, org, join_request: joinRequest, status, needs_onboarding: status === "needs_onboarding" });
 }
 
+// Profile photo: the browser sends a small square image as a data URL (it resizes it first); we store it in the public
+// "avatars" bucket and keep its URL on the profile. DELETE removes it.
+const AVATAR_BUCKET = "avatars";
+const AVATAR_MAX_BYTES = 2 * 1024 * 1024;
+
+async function removeOldAvatars(userId: string, keep?: string) {
+  const { data: found } = await supabase.storage.from(AVATAR_BUCKET).list(userId, { limit: 100 });
+  const stale = (found || []).map((f: any) => `${userId}/${f.name}`).filter((p: string) => p !== keep);
+  if (stale.length) await supabase.storage.from(AVATAR_BUCKET).remove(stale);
+}
+
+async function handleAuthAvatar(req: Request) {
+  const auth = await requireAuth(req);
+  if ("error" in auth) return auth.error;
+  const { user } = auth;
+
+  if (req.method === "DELETE") {
+    await removeOldAvatars(user.id);
+    const { error } = await supabase.from("profiles").update({ avatar_url: null }).eq("id", user.id);
+    if (error) return json({ error: error.message }, 500);
+    return json({ message: "Photo removed", avatar_url: null });
+  }
+
+  const body = await parseBody(req) as Record<string, unknown>;
+  const image = typeof body.image === "string" ? body.image : "";
+  const m = image.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) return json({ error: "Send the photo as a JPEG, PNG or WebP image." }, 400);
+  const type = m[1];
+  let bytes: Uint8Array;
+  try {
+    const bin = atob(m[2]);
+    bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  } catch {
+    return json({ error: "That image could not be read." }, 400);
+  }
+  if (bytes.length > AVATAR_MAX_BYTES) return json({ error: "The photo must be 2 MB or smaller." }, 400);
+
+  const ext = type === "image/png" ? "png" : type === "image/webp" ? "webp" : "jpg";
+  const objectPath = `${user.id}/${Date.now()}.${ext}`;
+  const { error: upErr } = await supabase.storage.from(AVATAR_BUCKET).upload(objectPath, bytes, { contentType: type, upsert: true });
+  if (upErr) return json({ error: upErr.message }, 500);
+  const { data: pub } = supabase.storage.from(AVATAR_BUCKET).getPublicUrl(objectPath);
+  // getPublicUrl builds it on the internal storage address (http://supabase-kong:8000); browsers need the public one.
+  const avatarUrl = publicStorageUrl(pub.publicUrl, req);
+  const { error } = await supabase.from("profiles").update({ avatar_url: avatarUrl }).eq("id", user.id);
+  if (error) return json({ error: error.message }, 500);
+  await removeOldAvatars(user.id, objectPath);
+  return json({ message: "Photo updated", avatar_url: avatarUrl });
+}
+
 async function handleAuthProfiles(req: Request) {
   const auth = await requireAuth(req);
   if ("error" in auth) return auth.error;
@@ -2547,6 +2606,7 @@ async function aiDispatch(userId: string, method: string, path: string, body: an
   else if (path.startsWith("/meetings")) resp = await handleMeetings(sub, path);
   else if (path.startsWith("/projects")) resp = await handleProjects(sub, path);
   else if (path.startsWith("/admin")) resp = await handleAdmin(sub, path);
+  else if (method === "GET" && path === "/auth/profiles") resp = await handleAuthProfiles(sub);
   if (!resp) return { ok: false, status: 404, data: { error: "Unsupported operation" } };
   let data: any = null; try { data = await resp.json(); } catch { /* */ }
   return { ok: resp.ok, status: resp.status, data };
@@ -7105,6 +7165,337 @@ async function handleBusinessInquiry(req: Request) {
   return json({ ok: true }, 201);
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// MCP server + its OAuth 2.1 authorization server (protocol and tools live in mcp.ts).
+// An AI app registers itself (/oauth/register), sends the user to /oauth/authorize, which hands over to the web app's
+// consent page (/oauth/consent). The signed-in user clicks Allow (/oauth/approve), the app trades the code for tokens
+// (/oauth/token, PKCE), then calls /mcp with the access token. Tools run as that user through aiDispatch.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Public base URL of this API, which is also the OAuth issuer. Set MCP_PUBLIC_URL if the API sits behind another domain. */
+function mcpBaseUrl(req: Request): string {
+  const explicit = (Deno.env.get("MCP_PUBLIC_URL") || "").trim();
+  if (explicit) return explicit.replace(/\/+$/, "");
+  let origin = (Deno.env.get("PUBLIC_API_ORIGIN") || "").trim();
+  if (!origin) {
+    // Self-hosted: SUPABASE_URL is the internal gateway (http://kong:8000), so use the public host the request came in on.
+    // Real domains are always https (behind Cloudflare/Traefik the forwarded proto often says http).
+    const host = (req.headers.get("x-forwarded-host") || req.headers.get("host") || "").split(",")[0].trim();
+    if (host && !isInternalHost(host)) origin = `https://${host}`;
+  }
+  if (!origin) origin = (Deno.env.get("SUPABASE_PUBLIC_URL") || SUPABASE_URL).trim();
+  return `${origin.replace(/\/+$/, "")}/functions/v1/api`;
+}
+
+/** The web app, where the consent page lives. */
+function mcpAppUrl(): string {
+  const raw = (Deno.env.get("APP_URL") || (Deno.env.get("FRONTEND_URL") || "").split(",")[0] || "https://taskflow.unimisk.com").trim();
+  return raw.replace(/\/+$/, "");
+}
+
+const noStore = { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store", Pragma: "no-cache" };
+const oauthError = (error: string, description: string, status = 400) =>
+  new Response(JSON.stringify({ error, error_description: description }), { status, headers: noStore });
+
+function oauthHtmlError(message: string, status = 400): Response {
+  const body = `<!doctype html><meta charset="utf-8"><title>TaskFlow</title><body style="font-family:system-ui;max-width:32rem;margin:15vh auto;padding:0 1rem">` +
+    `<h1 style="font-size:1.25rem">This connection link does not work</h1><p>${escapeHtmlText(message)}</p>` +
+    `<p>Go back to the app you were connecting and try again.</p></body>`;
+  return new Response(body, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+}
+const escapeHtmlText = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/** Exact match, except that a loopback redirect may use any port (RFC 8252 §7.3: desktop apps pick a free port). */
+function redirectUriRegistered(uri: string, registered: string[]): boolean {
+  if (registered.includes(uri)) return true;
+  let u: URL;
+  try { u = new URL(uri); } catch { return false; }
+  if (u.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)) return false;
+  return registered.some((r) => {
+    try {
+      const x = new URL(r);
+      return x.protocol === u.protocol && x.hostname === u.hostname && x.pathname === u.pathname;
+    } catch { return false; }
+  });
+}
+
+async function readOAuthBody(req: Request): Promise<Record<string, string>> {
+  const ct = req.headers.get("content-type") || "";
+  if (ct.includes("application/json")) {
+    const j = await req.json().catch(() => ({}));
+    return Object.fromEntries(Object.entries(j || {}).map(([k, v]) => [k, String(v ?? "")]));
+  }
+  const text = await req.text().catch(() => "");
+  return Object.fromEntries(new URLSearchParams(text));
+}
+
+async function handleOAuthRegister(req: Request): Promise<Response> {
+  const body = await req.json().catch(() => null);
+  const v = validateRegistration(body);
+  if ("error" in v) return oauthError("invalid_client_metadata", v.error);
+  // Registration is open by design (MCP clients register themselves); cap it so nobody can fill the table.
+  const since = new Date(Date.now() - 3_600_000).toISOString();
+  const { count } = await supabase.from("mcp_oauth_clients").select("client_id", { count: "exact", head: true }).gte("created_at", since);
+  if ((count ?? 0) >= 500) return oauthError("temporarily_unavailable", "Too many registrations. Try again later.", 429);
+  const client_id = randomToken("tfc", 18);
+  const { error } = await supabase.from("mcp_oauth_clients").insert([{ client_id, client_name: v.client_name, redirect_uris: v.redirect_uris }]);
+  if (error) return oauthError("server_error", "Could not register the app.", 500);
+  return new Response(JSON.stringify({
+    client_id,
+    client_id_issued_at: Math.floor(Date.now() / 1000),
+    client_name: v.client_name,
+    redirect_uris: v.redirect_uris,
+    grant_types: ["authorization_code", "refresh_token"],
+    response_types: ["code"],
+    token_endpoint_auth_method: "none",
+    scope: MCP_SCOPE,
+  }), { status: 201, headers: noStore });
+}
+
+async function handleOAuthAuthorize(req: Request): Promise<Response> {
+  const p = new URL(req.url).searchParams;
+  const clientId = p.get("client_id") || "";
+  const redirectUri = p.get("redirect_uri") || "";
+  const { data: client } = clientId
+    ? await supabase.from("mcp_oauth_clients").select("client_id, redirect_uris").eq("client_id", clientId).maybeSingle()
+    : { data: null };
+  // Until the client and redirect URI are known to be genuine, errors are shown here and never redirected (RFC 6749 §4.1.2.1).
+  if (!client) return oauthHtmlError("The app that sent you here is not registered with TaskFlow.");
+  if (!isAllowedRedirectUri(redirectUri) || !redirectUriRegistered(redirectUri, (client as any).redirect_uris || [])) {
+    return oauthHtmlError("The app asked to return to an address it did not register.");
+  }
+  const back = (params: Record<string, string>) => {
+    const u = new URL(redirectUri);
+    for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+    const state = p.get("state");
+    if (state) u.searchParams.set("state", state);
+    u.searchParams.set("iss", mcpBaseUrl(req));
+    return Response.redirect(u.toString(), 302);
+  };
+  if (p.get("response_type") !== "code") return back({ error: "unsupported_response_type", error_description: "Only response_type=code is supported." });
+  const challenge = p.get("code_challenge") || "";
+  if (p.get("code_challenge_method") !== "S256" || !/^[A-Za-z0-9\-_]{43,128}$/.test(challenge)) {
+    return back({ error: "invalid_request", error_description: "PKCE with code_challenge_method=S256 is required." });
+  }
+  // Housekeeping: old sign-in attempts are useless after they expire.
+  await supabase.from("mcp_oauth_grants").delete().lt("expires_at", new Date(Date.now() - 86_400_000).toISOString());
+  const { data: grant, error } = await supabase.from("mcp_oauth_grants").insert([{
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    code_challenge: challenge,
+    state: (p.get("state") || "").slice(0, 1000) || null,
+    expires_at: new Date(Date.now() + GRANT_TTL_S * 1000).toISOString(),
+  }]).select("id").single();
+  if (error || !grant) return back({ error: "server_error", error_description: "Could not start sign-in." });
+  return Response.redirect(`${mcpAppUrl()}/oauth/consent?request=${encodeURIComponent((grant as any).id)}`, 302);
+}
+
+async function loadPendingGrant(id: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const { data } = await supabase.from("mcp_oauth_grants")
+    .select("id, client_id, redirect_uri, state, user_id, used_at, expires_at")
+    .eq("id", id).maybeSingle();
+  if (!data || (data as any).used_at || (data as any).user_id || Date.parse((data as any).expires_at) < Date.now()) return null;
+  const names = await mcpClientNames([(data as any).client_id]);
+  return { ...(data as any), client_name: names.get((data as any).client_id) || "AI app" };
+}
+
+// Separate lookup instead of a PostgREST embed (embeds fail on some self-hosted setups; see ROW_IN_CHUNK).
+async function mcpClientNames(ids: string[]): Promise<Map<string, string>> {
+  const unique = [...new Set(ids.filter(Boolean))];
+  if (!unique.length) return new Map();
+  const { data } = await supabase.from("mcp_oauth_clients").select("client_id, client_name").in("client_id", unique);
+  return new Map((data ?? []).map((r: any) => [r.client_id, r.client_name]));
+}
+
+/** Consent page: what is asking for access. */
+async function handleOAuthRequestInfo(req: Request, id: string): Promise<Response> {
+  const auth = await requireAuth(req);
+  if ("error" in auth) return auth.error;
+  const g = await loadPendingGrant(id);
+  if (!g) return json({ error: "This connection request has expired. Start again from the app you were connecting." }, 404);
+  const { data: me } = await supabase.from("profiles").select("full_name, email").eq("id", auth.user.id).maybeSingle();
+  return json({
+    client_name: g.client_name,
+    redirect_host: new URL(g.redirect_uri).host,
+    user: { name: (me as any)?.full_name ?? null, email: (me as any)?.email ?? auth.user.email ?? null, role: auth.user.role },
+  });
+}
+
+async function handleOAuthApprove(req: Request): Promise<Response> {
+  const auth = await requireAuth(req);
+  if ("error" in auth) return auth.error;
+  const body = await parseBody(req) as Record<string, unknown>;
+  const g = await loadPendingGrant(String(body.request_id || ""));
+  if (!g) return json({ error: "This connection request has expired. Start again from the app you were connecting." }, 404);
+  const u = new URL(g.redirect_uri);
+  if (g.state) u.searchParams.set("state", g.state);
+  u.searchParams.set("iss", mcpBaseUrl(req));
+  if (body.decision !== "allow") {
+    await supabase.from("mcp_oauth_grants").update({ used_at: new Date().toISOString() }).eq("id", g.id);
+    u.searchParams.set("error", "access_denied");
+    return json({ redirect_to: u.toString() });
+  }
+  if (!auth.user.org_id) return json({ error: "Join or create a workspace before connecting an AI app." }, 400);
+  const code = randomToken("tfa", 32);
+  // Conditional update, so two clicks (or two tabs) cannot approve the same request twice.
+  const { data: done } = await supabase.from("mcp_oauth_grants")
+    .update({ user_id: auth.user.id, code_hash: await sha256Hex(code), expires_at: new Date(Date.now() + GRANT_TTL_S * 1000).toISOString() })
+    .eq("id", g.id).is("user_id", null).is("used_at", null).select("id");
+  if (!done?.length) return json({ error: "This connection request was already used." }, 409);
+  u.searchParams.set("code", code);
+  return json({ redirect_to: u.toString() });
+}
+
+async function issueMcpTokens(clientId: string, userId: string, rowId?: string, oldRefreshHash?: string): Promise<Response> {
+  const access = randomToken("tfm", 32);
+  const refresh = randomToken("tfr", 32);
+  const fields = {
+    access_hash: await sha256Hex(access),
+    refresh_hash: await sha256Hex(refresh),
+    access_expires_at: new Date(Date.now() + ACCESS_TOKEN_TTL_S * 1000).toISOString(),
+    refresh_expires_at: new Date(Date.now() + REFRESH_TOKEN_TTL_S * 1000).toISOString(),
+  };
+  if (rowId && oldRefreshHash) {
+    // Rotate in place; matching on the old hash makes a replayed refresh token lose the race instead of minting a second pair.
+    const { data } = await supabase.from("mcp_oauth_tokens").update(fields).eq("id", rowId).eq("refresh_hash", oldRefreshHash).is("revoked_at", null).select("id");
+    if (!data?.length) return oauthError("invalid_grant", "The refresh token is no longer valid.");
+  } else {
+    const { error } = await supabase.from("mcp_oauth_tokens").insert([{ ...fields, client_id: clientId, user_id: userId }]);
+    if (error) return oauthError("server_error", "Could not issue tokens.", 500);
+  }
+  return new Response(JSON.stringify({
+    access_token: access, token_type: "Bearer", expires_in: ACCESS_TOKEN_TTL_S, refresh_token: refresh, scope: MCP_SCOPE,
+  }), { status: 200, headers: noStore });
+}
+
+async function handleOAuthToken(req: Request): Promise<Response> {
+  const b = await readOAuthBody(req);
+  if (b.grant_type === "authorization_code") {
+    if (!b.code || !b.client_id || !b.code_verifier) return oauthError("invalid_request", "code, client_id and code_verifier are required.");
+    const { data: g } = await supabase.from("mcp_oauth_grants")
+      .select("id, client_id, redirect_uri, code_challenge, user_id, used_at, expires_at")
+      .eq("code_hash", await sha256Hex(b.code)).maybeSingle();
+    const grant = g as any;
+    if (!grant || grant.used_at || !grant.user_id || Date.parse(grant.expires_at) < Date.now()) return oauthError("invalid_grant", "The code is invalid or expired.");
+    if (grant.client_id !== b.client_id) return oauthError("invalid_grant", "The code was issued to another app.");
+    if (b.redirect_uri && b.redirect_uri !== grant.redirect_uri) return oauthError("invalid_grant", "redirect_uri does not match.");
+    if (!(await pkceMatches(b.code_verifier, grant.code_challenge))) return oauthError("invalid_grant", "PKCE verification failed.");
+    const { data: claimed } = await supabase.from("mcp_oauth_grants").update({ used_at: new Date().toISOString() }).eq("id", grant.id).is("used_at", null).select("id");
+    if (!claimed?.length) return oauthError("invalid_grant", "The code was already used.");
+    return await issueMcpTokens(grant.client_id, grant.user_id);
+  }
+  if (b.grant_type === "refresh_token") {
+    if (!b.refresh_token || !b.client_id) return oauthError("invalid_request", "refresh_token and client_id are required.");
+    const hash = await sha256Hex(b.refresh_token);
+    const { data: t } = await supabase.from("mcp_oauth_tokens")
+      .select("id, client_id, user_id, refresh_expires_at, revoked_at").eq("refresh_hash", hash).maybeSingle();
+    const tok = t as any;
+    if (!tok || tok.revoked_at || Date.parse(tok.refresh_expires_at) < Date.now() || tok.client_id !== b.client_id) {
+      return oauthError("invalid_grant", "The refresh token is invalid or expired.");
+    }
+    return await issueMcpTokens(tok.client_id, tok.user_id, tok.id, hash);
+  }
+  return oauthError("unsupported_grant_type", "Use authorization_code or refresh_token.");
+}
+
+async function handleOAuthRevoke(req: Request): Promise<Response> {
+  const b = await readOAuthBody(req);
+  if (b.token) {
+    const hash = await sha256Hex(b.token);
+    const now = new Date().toISOString();
+    await supabase.from("mcp_oauth_tokens").update({ revoked_at: now }).eq("access_hash", hash).is("revoked_at", null);
+    await supabase.from("mcp_oauth_tokens").update({ revoked_at: now }).eq("refresh_hash", hash).is("revoked_at", null);
+  }
+  return new Response(null, { status: 200, headers: corsHeaders }); // RFC 7009: always 200, even for unknown tokens
+}
+
+/** Profile page: the AI apps this user has connected, and disconnecting one. */
+async function handleOAuthConnections(req: Request, path: string): Promise<Response | null> {
+  const auth = await requireAuth(req);
+  if ("error" in auth) return auth.error;
+  if (req.method === "GET" && path === "/oauth/connections") {
+    const { data, error } = await supabase.from("mcp_oauth_tokens")
+      .select("id, client_id, created_at, last_used_at")
+      .eq("user_id", auth.user.id).is("revoked_at", null).gt("refresh_expires_at", new Date().toISOString())
+      .order("created_at", { ascending: false });
+    if (error) return json({ error: error.message }, 500);
+    const names = await mcpClientNames((data ?? []).map((r: any) => r.client_id));
+    return json((data ?? []).map((r: any) => ({
+      id: r.id, app: names.get(r.client_id) || "AI app", connected_at: r.created_at, last_used_at: r.last_used_at,
+    })));
+  }
+  const m = path.match(/^\/oauth\/connections\/([0-9a-f-]{36})$/i);
+  if (req.method === "DELETE" && m) {
+    await supabase.from("mcp_oauth_tokens").update({ revoked_at: new Date().toISOString() }).eq("id", m[1]).eq("user_id", auth.user.id);
+    return json({ ok: true });
+  }
+  return null;
+}
+
+async function mcpUserFromToken(req: Request): Promise<McpUser | null> {
+  const h = req.headers.get("authorization") || "";
+  const token = h.startsWith("Bearer ") ? h.slice(7).trim() : "";
+  if (!token.startsWith("tfm_")) return null;
+  const { data: t } = await supabase.from("mcp_oauth_tokens")
+    .select("id, user_id, access_expires_at, revoked_at, last_used_at").eq("access_hash", await sha256Hex(token)).maybeSingle();
+  const tok = t as any;
+  if (!tok || tok.revoked_at || Date.parse(tok.access_expires_at) < Date.now()) return null;
+  const { data: p } = await supabase.from("profiles").select("email, full_name, role, org_id").eq("id", tok.user_id).maybeSingle();
+  if (!p) return null;
+  if (!tok.last_used_at || Date.now() - Date.parse(tok.last_used_at) > 300_000) {
+    void supabase.from("mcp_oauth_tokens").update({ last_used_at: new Date().toISOString() }).eq("id", tok.id).then(() => {}, () => {});
+  }
+  const pr = p as any;
+  return { id: tok.user_id, email: pr.email, full_name: pr.full_name, role: pr.role, org_id: pr.org_id };
+}
+
+async function handleMcp(req: Request): Promise<Response> {
+  const base = mcpBaseUrl(req);
+  if (req.method !== "POST") {
+    // Stateless server: no server-to-client stream (GET) and no sessions to end (DELETE).
+    return new Response(null, { status: 405, headers: { ...corsHeaders, Allow: "POST, OPTIONS" } });
+  }
+  const user = await mcpUserFromToken(req);
+  if (!user) {
+    const hasToken = !!req.headers.get("authorization");
+    return new Response(JSON.stringify({ error: "Sign in to TaskFlow to use this server." }), {
+      status: 401,
+      headers: { ...corsHeaders, "Content-Type": "application/json", "WWW-Authenticate": wwwAuthenticate(base, hasToken ? "invalid_token" : undefined) },
+    });
+  }
+  let payload: any;
+  try { payload = await req.json(); } catch {
+    return json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
+  }
+  const ctx = { user, appUrl: mcpAppUrl(), call: (method: string, path: string, body?: unknown) => aiDispatch(user.id, method, path, body) };
+  const messages = Array.isArray(payload) ? payload.slice(0, 20) : [payload];
+  const replies = (await Promise.all(messages.map((m) => handleRpc(m, ctx)))).filter(Boolean);
+  if (!replies.length) return new Response(null, { status: 202, headers: corsHeaders });
+  return json(Array.isArray(payload) ? replies : replies[0]);
+}
+
+/** Every MCP/OAuth route, or null. Runs before the routers that require an app login for whole path prefixes. */
+async function handleMcpRoutes(req: Request, path: string): Promise<Response | null> {
+  const base = mcpBaseUrl(req);
+  if (req.method === "GET" && (path === "/.well-known/oauth-protected-resource" || path === "/.well-known/oauth-protected-resource/mcp")) {
+    return json(protectedResourceMetadata(base));
+  }
+  if (req.method === "GET" && (path.startsWith("/.well-known/oauth-authorization-server") || path.startsWith("/.well-known/openid-configuration"))) {
+    return json(authServerMetadata(base));
+  }
+  if (path === "/mcp") return await handleMcp(req);
+  if (req.method === "POST" && path === "/oauth/register") return await handleOAuthRegister(req);
+  if (req.method === "GET" && path === "/oauth/authorize") return await handleOAuthAuthorize(req);
+  if (req.method === "POST" && path === "/oauth/token") return await handleOAuthToken(req);
+  if (req.method === "POST" && path === "/oauth/revoke") return await handleOAuthRevoke(req);
+  if (req.method === "POST" && path === "/oauth/approve") return await handleOAuthApprove(req);
+  const info = path.match(/^\/oauth\/request\/([^/]+)$/);
+  if (req.method === "GET" && info) return await handleOAuthRequestInfo(req, info[1]);
+  if (path.startsWith("/oauth/connections")) return await handleOAuthConnections(req, path);
+  return null;
+}
+
 Deno.serve(async (req): Promise<Response> => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
@@ -7112,6 +7503,10 @@ Deno.serve(async (req): Promise<Response> => {
     const path = stripApiPrefix(new URL(req.url).pathname);
 
     if (req.method === "GET" && path === "/") return json({ ok: true, service: "edge-api" });
+
+    // MCP server for AI apps, and the OAuth routes that connect them (public; they authenticate themselves)
+    const mcpResp = await handleMcpRoutes(req, path);
+    if (mcpResp) return mcpResp;
 
     // Inbound WhatsApp bot webhook (public; validated by shared secret header)
     if (req.method === "POST" && path === "/whatsapp/webhook") return await handleWhatsAppWebhook(req);
@@ -7127,6 +7522,7 @@ Deno.serve(async (req): Promise<Response> => {
     if (req.method === "POST" && path === "/auth/login") return await handleAuthLogin(req);
     if (req.method === "GET" && path === "/auth/me") return await handleAuthMe(req);
     if (req.method === "PATCH" && path === "/auth/me") return await handleAuthMe(req);
+    if ((req.method === "POST" || req.method === "DELETE") && path === "/auth/me/avatar") return await handleAuthAvatar(req);
     if (req.method === "GET" && path === "/auth/profiles") return await handleAuthProfiles(req);
 
     // Signup onboarding: WhatsApp OTP + create/join org (OTP at signup only, never at login)

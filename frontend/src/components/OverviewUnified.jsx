@@ -299,18 +299,18 @@ export default function OverviewUnified({
               </td>
               <td style={{ padding: '11px 14px', whiteSpace: 'nowrap' }}>
                 {row.kind === 'task' ? (
-                  <span style={{ fontSize: 13, color: row.overdue ? 'var(--status-danger)' : 'var(--tf-muted)' }}>
+                  <span className={row.overdue ? 'tf-overdue-date' : undefined} style={{ fontSize: 13, color: row.overdue ? 'var(--status-danger)' : 'var(--tf-muted)' }}>
                     {fmt(row.due_date)}
                     {row.overdue && (
-                      <div style={{ fontSize: 11, color: 'var(--status-danger)', marginTop: 2, fontWeight: 600 }}>Overdue</div>
+                      <div className="tf-overdue-label" style={{ fontSize: 11, color: 'var(--status-danger)', marginTop: 2, fontWeight: 600 }}>Overdue</div>
                     )}
                   </span>
                 ) : (
-                  <span style={{ fontSize: 13, color: row.overdue ? 'var(--status-danger)' : 'var(--tf-muted)' }}>
+                  <span className={row.overdue ? 'tf-overdue-date' : undefined} style={{ fontSize: 13, color: row.overdue ? 'var(--status-danger)' : 'var(--tf-muted)' }}>
                     {fmt(row.meeting_date)}
                     <div style={{ fontSize: 12, color: 'var(--tf-muted)', marginTop: 2 }}>{fmtTime(row.meeting_time)}</div>
                     {row.overdue && (
-                      <div style={{ fontSize: 11, color: 'var(--status-danger)', marginTop: 2, fontWeight: 600 }}>Overdue</div>
+                      <div className="tf-overdue-label" style={{ fontSize: 11, color: 'var(--status-danger)', marginTop: 2, fontWeight: 600 }}>Overdue</div>
                     )}
                   </span>
                 )}

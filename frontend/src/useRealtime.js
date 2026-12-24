@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import supabase from './supabaseClient';
+import { realtimeOff } from './realtimeState';
 
 /**
  * Subscribes to public table changes. Keeps callback in a ref so the channel is not
@@ -36,7 +37,7 @@ export function useRealtime(table, onChange) {
   onChangeRef.current = onChange;
 
   useEffect(() => {
-    if (import.meta.env.VITE_DISABLE_REALTIME === 'true') {
+    if (realtimeOff()) {
       return undefined;
     }
     const channelName = `taskflow:${table}:${Math.random().toString(36).slice(2)}`;

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import supabase from './supabaseClient';
+import { realtimeOff } from './realtimeState';
 
 /**
  * Total unread chat messages for the signed-in user, for the badge next to "Chat" in the sidebar. It refreshes when a
@@ -23,7 +24,7 @@ export function useChatUnread(enabled = true) {
     const timer = window.setInterval(() => { if (!document.hidden) refresh(); }, 30000);
     window.addEventListener('taskflow:chat-read', refresh);
     let channel = null;
-    if (import.meta.env.VITE_DISABLE_REALTIME !== 'true') {
+    if (!realtimeOff()) {
       channel = supabase
         .channel(`taskflow:chat-unread:${Math.random().toString(36).slice(2)}`)
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages' }, refresh)

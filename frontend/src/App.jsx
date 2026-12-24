@@ -15,6 +15,7 @@ const AdminDashboard = lazy(() => import('./AdminDashboard'));
 const EmployeeDashboard = lazy(() => import('./EmployeeDashboard'));
 const Onboarding = lazy(() => import('./Onboarding'));
 const PendingApproval = lazy(() => import('./PendingApproval'));
+const OAuthConsent = lazy(() => import('./OAuthConsent'));
 import PwaPrompt from './components/PwaPrompt';
 import PushPrompt from './components/PushPrompt';
 
@@ -210,7 +211,7 @@ function FullLoader() {
 export default function App() {
   return (
     <ThemeProvider>
-      <BrowserRouter>
+      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <AuthProvider>
           <BillingProvider>
           <Suspense fallback={<FullLoader />}>
@@ -241,6 +242,7 @@ export default function App() {
             <Route path="/login"     element={<AppScreen><Login /></AppScreen>} />
             <Route path="/signup"    element={<Navigate to="/login?mode=signup" replace />} />
             <Route path="/app"       element={<AppScreen><RoleRouter /></AppScreen>} />
+            <Route path="/oauth/consent" element={<AppScreen><OAuthConsent /></AppScreen>} />
             <Route path="/admin"     element={<Navigate to="/admin/overview" replace />} />
             <Route path="/admin/*"  element={<AppScreen><ProtectedAdmin><AdminDashboard /></ProtectedAdmin></AppScreen>} />
             <Route path="/dashboard" element={<Navigate to="/dashboard/tasks" replace />} />

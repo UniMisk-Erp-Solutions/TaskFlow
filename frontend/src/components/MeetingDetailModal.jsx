@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { X, Pencil } from 'lucide-react';
 import api from '../api';
 import supabase from '../supabaseClient';
+import { realtimeOff } from '../realtimeState';
 import MultiEmployeeSelect from './MultiEmployeeSelect';
 import ProjectSelect from './ProjectSelect';
 import { PriorityBadge } from './StatusBadge';
@@ -177,7 +178,7 @@ export default function MeetingDetailModal({
 
   useEffect(() => {
     if (!open || !meeting?.id) return undefined;
-    if (import.meta.env.VITE_DISABLE_REALTIME === 'true') return undefined;
+    if (realtimeOff()) return undefined;
     const channel = supabase
       .channel(`meeting-history:${meeting.id}:${Math.random().toString(36).slice(2)}`)
       .on(

@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Hash, Lock, Search, Send, Trash2, ArrowLeft, MessageSquarePlus, Paperclip, Mic, Square, Pencil, X,
+  Hash, Lock, Search, Send, Trash2, ArrowLeft, ArrowDown, MessageSquarePlus, Paperclip, Mic, Square, Pencil, X,
   FileText, Download, Reply, MoreVertical, Copy, Users, Plus, Check, LogOut, Crown, UserPlus, Info, PanelLeftClose, PanelLeftOpen,
 } from 'lucide-react';
 import supabase from '../supabaseClient';
+import { realtimeOff } from '../realtimeState';
 import api from '../api';
 import { chatFileUrl, downloadChatFile } from '../chatFiles';
 import { useAuth } from '../AuthContext';
@@ -57,6 +58,47 @@ function timeLabel(iso) {
   return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${time}`;
 }
 
+const clockTime = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+const daysAgo = (iso, now) => Math.round((startOfDay(now) - startOfDay(new Date(iso))) / 86400000);
+
+/** Divider between days in a conversation: Today, Yesterday, Monday, or a date. */
+export function dayLabel(iso, now = new Date()) {
+  const d = new Date(iso);
+  const ago = daysAgo(iso, now);
+  if (ago === 0) return 'Today';
+  if (ago === 1) return 'Yesterday';
+  if (ago > 1 && ago < 7) return d.toLocaleDateString([], { weekday: 'long' });
+  const opts = { weekday: 'short', day: 'numeric', month: 'short' };
+  if (d.getFullYear() !== now.getFullYear()) opts.year = 'numeric';
+  return d.toLocaleDateString([], opts);
+}
+
+/** When a conversation last had a message, short enough for the list: 10:24, Yesterday, Mon, 21 Dec. */
+export function listTime(iso, now = new Date()) {
+  if (!iso) return '';
+  const ago = daysAgo(iso, now);
+  if (ago <= 0) return clockTime(iso);
+  if (ago === 1) return 'Yesterday';
+  if (ago < 7) return new Date(iso).toLocaleDateString([], { weekday: 'short' });
+  return new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short' });
+}
+
+/** Two messages in a row from the same person a few minutes apart read as one block: one time, tighter spacing. */
+export function sameRun(a, b) {
+  if (!a || !b || a.kind === 'system' || b.kind === 'system' || a.sender_id !== b.sender_id) return false;
+  const gap = Math.abs(new Date(b.created_at) - new Date(a.created_at));
+  return gap < 5 * 60000 && new Date(a.created_at).toDateString() === new Date(b.created_at).toDateString();
+}
+
+// Light theme gives every person a pastel of the palette, so faces are easy to tell apart in the list.
+const TONES = ['lime', 'lavender', 'sky', 'mint', 'yellow', 'rose'];
+function toneOf(name) {
+  let h = 0;
+  for (const ch of String(name || '?')) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return TONES[h % TONES.length];
+}
+
 function attachmentLabel(m) {
   const t = m.attachment_type || '';
   if (t.startsWith('image/')) return '📷 Photo';
@@ -74,14 +116,14 @@ function withBumpedConversation(list, msg) {
 }
 
 function Avatar({ name, size = 34, group = false, team = false }) {
+  const kind = group ? ' is-group' : team ? ' is-team' : ` tone-${toneOf(name)}`;
   return (
     <span
+      aria-hidden="true"
+      className={`tf-chat-avatar${kind}`}
       style={{
         width: size, height: size, borderRadius: '50%', flexShrink: 0,
         display: 'grid', placeItems: 'center', fontSize: size * 0.4, fontWeight: 600,
-        background: group || team ? 'var(--color-primary)' : 'var(--tf-pearl)',
-        color: group || team ? '#fff' : 'var(--tf-text)',
-        border: '1px solid var(--tf-border)',
       }}
     >
       {group ? <Hash size={size * 0.5} /> : team ? <Users size={size * 0.5} /> : initials(name)}
@@ -286,8 +328,8 @@ function CodeBlock({ code, lang, mine }) {
     try { await navigator.clipboard.writeText(code); setCopied(true); window.setTimeout(() => setCopied(false), 1400); } catch { /* clipboard blocked: nothing to do */ }
   }
   return (
-    <div style={{ margin: '4px 0', borderRadius: 8, overflow: 'hidden', background: mine ? 'rgba(0,0,0,0.28)' : 'rgba(0,0,0,0.35)', border: '1px solid rgba(255,255,255,0.12)', textAlign: 'left' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '3px 8px', fontSize: 11, opacity: 0.85, borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
+    <div className={`tf-chat-code${mine ? ' is-mine' : ''}`} style={{ margin: '4px 0', borderRadius: 8, overflow: 'hidden', textAlign: 'left' }}>
+      <div className="tf-chat-code-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '3px 8px', fontSize: 11, opacity: 0.85 }}>
         <span>{lang || 'code'}</span>
         <button type="button" onClick={copy} style={{ border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', font: 'inherit', padding: 0 }}>{copied ? 'Copied' : 'Copy'}</button>
       </div>
@@ -312,7 +354,7 @@ export function MessageText({ text, mine }) {
         if (!t) return null;
         return t.split(/(`[^`\n]+`)/g).map((seg, j) => (
           /^`[^`\n]+`$/.test(seg)
-            ? <code key={`${i}-${j}`} style={{ fontFamily: MONO, fontSize: '0.92em', padding: '1px 5px', borderRadius: 5, background: 'rgba(0,0,0,0.3)' }}>{seg.slice(1, -1)}</code>
+            ? <code key={`${i}-${j}`} className="tf-chat-inline-code" style={{ fontFamily: MONO, fontSize: '0.92em', padding: '1px 5px', borderRadius: 5 }}>{seg.slice(1, -1)}</code>
             : <Linkified key={`${i}-${j}`} text={seg} mine={mine} />
         ));
       })}
@@ -348,7 +390,7 @@ export function foldMessage(body) {
   return { long: true, preview: `${preview}${preview.endsWith('```') ? '' : '…'}` };
 }
 
-export function MessageRow({ msg, mine, showName, senderName, quoted, quotedName, highlighted, onReply, onEdit, onDelete, onJumpTo, seenBy = null, direct = false }) {
+export function MessageRow({ msg, mine, showName, senderName, quoted, quotedName, highlighted, onReply, onEdit, onDelete, onJumpTo, seenBy = null, direct = false, runStart = true, runEnd = true }) {
   const bubbleRef = useRef(null);
   const drag = useRef(null);
   const swallowClick = useRef(false); // a swipe that began on an image/file must not also open it
@@ -397,9 +439,9 @@ export function MessageRow({ msg, mine, showName, senderName, quoted, quotedName
   return (
     <div
       id={`chatmsg-${msg.id}`}
-      className="tf-chat-msg"
+      className={`tf-chat-msg${runStart ? '' : ' is-cont'}`}
       style={{
-        alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '78%', display: 'flex', flexDirection: 'column',
+        alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: 'var(--tf-chat-bubble-max, 78%)', minWidth: 0, display: 'flex', flexDirection: 'column',
         alignItems: mine ? 'flex-end' : 'flex-start', touchAction: 'pan-y',
         borderRadius: 12, transition: 'background 300ms ease',
         background: highlighted ? 'rgba(86, 69, 212,0.18)' : 'transparent',
@@ -411,15 +453,13 @@ export function MessageRow({ msg, mine, showName, senderName, quoted, quotedName
       onClickCapture={(e) => { if (swallowClick.current) { e.preventDefault(); e.stopPropagation(); } }}
       onDoubleClick={(e) => { if (!e.target.closest('button, a, audio, video')) onReply(msg); }}
     >
-      {showName && <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-primary)', margin: '6px 4px 2px' }}>{senderName}</span>}
-      <div ref={bubbleRef} style={{ display: 'flex', alignItems: 'flex-end', gap: 4, flexDirection: mine ? 'row-reverse' : 'row' }}>
+      {showName && <span className="tf-chat-sender" style={{ fontSize: 12, fontWeight: 600, margin: '6px 4px 2px' }}>{senderName}</span>}
+      <div ref={bubbleRef} style={{ display: 'flex', alignItems: 'flex-end', gap: 4, maxWidth: '100%', minWidth: 0, flexDirection: mine ? 'row-reverse' : 'row' }}>
         <div
+          className={`tf-chat-bubble ${mine ? 'is-mine' : 'is-theirs'}${runEnd ? ' is-tail' : ''}`}
           style={{
-            padding: '8px 12px', borderRadius: 14, fontSize: 14, lineHeight: 1.45,
+            padding: '8px 12px', fontSize: 14, lineHeight: 1.45,
             whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', userSelect: 'text', minWidth: 0, maxWidth: '100%',
-            background: mine ? 'var(--color-primary)' : 'var(--tf-pearl)',
-            color: mine ? '#fff' : 'var(--tf-text)',
-            border: mine ? 'none' : '1px solid var(--tf-border)',
           }}
         >
           {msg.reply_to_id && (
@@ -456,7 +496,7 @@ export function MessageRow({ msg, mine, showName, senderName, quoted, quotedName
         </div>
         <MessageMenu msg={msg} mine={mine} onReply={onReply} onEdit={onEdit} onDelete={onDelete} iconBtn={iconBtn} />
       </div>
-      <span style={{ fontSize: 11, color: 'var(--tf-muted)', margin: '2px 4px 0' }}>{timeLabel(msg.created_at)}</span>
+      {runEnd && <time className="tf-chat-time" dateTime={msg.created_at} title={new Date(msg.created_at).toLocaleString()} style={{ fontSize: 11, margin: '3px 6px 0' }}>{clockTime(msg.created_at)}</time>}
       {mine && seenBy && seenBy.length > 0 && (
         <span data-testid="seen-by" style={{ fontSize: 11, color: 'var(--color-primary)', margin: '0 4px', maxWidth: 260, textAlign: 'right', overflowWrap: 'anywhere' }}>
           {direct ? 'Seen' : (() => {
@@ -636,7 +676,7 @@ function useFitChatToViewport(el) {
       const viewportHeight = vv ? vv.height : window.innerHeight;
       const top = el.getBoundingClientRect().top + window.scrollY;
       const safeBottom = probe.getBoundingClientRect().height || 0;
-      const height = Math.max(320, Math.round(viewportHeight - top - 18 - safeBottom));
+      const height = Math.max(220, Math.round(viewportHeight - top - 18 - safeBottom));
       el.style.setProperty('height', height + 'px', 'important');
     };
     const schedule = () => { window.clearTimeout(timer); timer = window.setTimeout(fit, 40); };
@@ -670,23 +710,26 @@ function readStored(key, fallback) {
 function writeStored(key, value) {
   try { window.localStorage.setItem(key, String(value)); } catch { /* storage unavailable */ }
 }
-function useIsWide() {
-  const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 600px)').matches);
+function useMedia(query) {
+  const [matches, setMatches] = useState(() => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches);
   useEffect(() => {
-    const mq = window.matchMedia('(min-width: 600px)');
-    const on = () => setWide(mq.matches);
+    if (typeof window.matchMedia !== 'function') return undefined;
+    const mq = window.matchMedia(query);
+    const on = () => setMatches(mq.matches);
     on();
     mq.addEventListener?.('change', on);
     return () => mq.removeEventListener?.('change', on);
-  }, []);
-  return wide;
+  }, [query]);
+  return matches;
 }
+const useIsWide = () => useMedia('(min-width: 600px)');
 
 export default function ChatPage() {
   // The chat box only exists once the conversation list has loaded, so track the element itself (not a ref object).
   const [chatRoot, setChatRoot] = useState(null);
   useFitChatToViewport(chatRoot);
   const isWide = useIsWide();
+  const roomyComposer = useMedia('(min-width: 1000px)'); // room for the /name hint in the placeholder
   const [listOpen, setListOpen] = useState(() => readStored('taskflow:chat-list-open', '1') !== '0');
   const [listWidth, setListWidth] = useState(() => {
     const n = Number(readStored('taskflow:chat-list-width', LIST_DEFAULT));
@@ -743,6 +786,19 @@ export default function ChatPage() {
   const [loadedId, setLoadedId] = useState(null); // conversation whose messages have been fetched (or restored from cache)
   const [sending, setSending] = useState(false);
   const [mobileThread, setMobileThread] = useState(false);
+  // On phones an open conversation gets its own history entry, so the system back button / gesture goes back to the
+  // list. The entry keeps the router's own state (same URL), so the router sees no navigation.
+  useEffect(() => {
+    if (!mobileThread || isWide || typeof window === 'undefined') return undefined;
+    window.history.pushState({ ...(window.history.state || {}), tfChatThread: true }, '');
+    const onPop = () => setMobileThread(false);
+    window.addEventListener('popstate', onPop);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      if (window.history.state?.tfChatThread) window.history.back(); // closed some other way: drop our entry
+    };
+  }, [mobileThread, isWide]);
+  const closeMobileThread = useCallback(() => setMobileThread(false), []);
   const [editingId, setEditingId] = useState(null);
   const [replyTo, setReplyTo] = useState(null);
   const [pending, setPending] = useState([]);
@@ -762,14 +818,16 @@ export default function ChatPage() {
   const bottomRef = useRef(null);
   const listRef = useRef(null);
   const stickRef = useRef(true); // true while the reader is at (or near) the bottom of the message list
+  const [showJump, setShowJump] = useState(false); // "jump to latest" button, shown once the reader has scrolled well up
   const inputRef = useRef(null);
   // The message box grows with what is typed (up to about 8 lines) and shrinks back after sending.
   useLayoutEffect(() => {
     const el = inputRef.current;
     if (!el) return;
     el.style.height = 'auto';
+    if (!el.scrollHeight) return; // hidden (the phone list is showing): measure again once the thread opens
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
-  }, [text]);
+  }, [text, mobileThread, activeId]);
   const activeRef = useRef(null);
   const pendingRef = useRef([]);
   const recorderRef = useRef(null);
@@ -905,7 +963,7 @@ export default function ChatPage() {
 
   // Realtime (RLS limits events to what the user may see).
   useEffect(() => {
-    if (!meId || import.meta.env.VITE_DISABLE_REALTIME === 'true') return undefined;
+    if (!meId || realtimeOff()) return undefined;
     const channel = supabase
       .channel(`taskflow:chat:${Math.random().toString(36).slice(2)}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages' }, ({ new: msg }) => onMessageInserted(msg))
@@ -935,7 +993,7 @@ export default function ChatPage() {
     if (el) el.scrollTop = el.scrollHeight;
   }, []);
 
-  useEffect(() => { stickRef.current = true; }, [activeId]);
+  useEffect(() => { stickRef.current = true; setShowJump(false); }, [activeId]);
 
   useLayoutEffect(() => {
     if (stickRef.current) scrollToBottom();
@@ -1259,22 +1317,32 @@ export default function ChatPage() {
   const activeMemberIds = new Set((active?.chat_participants || []).map((p) => p.user_id));
   const addable = members.filter((u) => !activeMemberIds.has(u.id));
 
-  const rowStyle = (isActive) => ({
-    display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '9px 10px',
-    border: 'none', borderRadius: 11, cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit',
-    background: isActive ? 'var(--tf-pearl)' : 'transparent', color: 'var(--tf-text)',
-  });
+  const rowClass = (isActive, isUnread = false) => `tf-chat-row${isActive ? ' is-active' : ''}${isUnread ? ' is-unread' : ''}`;
   const sectionLabel = { fontSize: 11, fontWeight: 600, color: 'var(--tf-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' };
-  const badge = (n) => n > 0 && (
-    <span style={{ marginLeft: 'auto', minWidth: 18, padding: '1px 6px', borderRadius: 9, background: 'var(--color-primary)', color: '#fff', fontSize: 11, fontWeight: 600, textAlign: 'center' }}>{n}</span>
-  );
+  // One conversation in the list: avatar, name and a short line about it, then when it was last active and unread count.
+  const convRow = (c, { title, sub, avatar }) => {
+    const n = unread[c.id] || 0;
+    return (
+      <button key={c.id} type="button" className={rowClass(activeId === c.id, n > 0)} aria-current={activeId === c.id ? 'true' : undefined} onClick={() => selectConversation(c.id)}>
+        {avatar}
+        <span className="tf-chat-row-text">
+          <span className="tf-chat-row-name">{title}</span>
+          <span className="tf-chat-row-sub">{sub}</span>
+        </span>
+        <span className="tf-chat-row-meta">
+          <span className="tf-chat-row-time">{listTime(c.last_message_at)}</span>
+          {n > 0 && <span className="tf-chat-badge" aria-label={`${n} unread`}>{n > 99 ? '99+' : n}</span>}
+        </span>
+      </button>
+    );
+  };
   const fieldStyle = { width: '100%', padding: '9px 12px', border: '1px solid var(--tf-border)', borderRadius: 10, background: 'var(--tf-page)', color: 'var(--tf-text)', font: 'inherit', fontSize: 14 };
 
   const showList = !mobileThread;
   const composerDisabled = !active;
 
   return (
-    <div ref={setChatRoot} className="tf-chat" style={{ display: 'flex', height: 'calc(100vh - 150px)', minHeight: 420, border: '1px solid var(--tf-border)', borderRadius: 18, overflow: 'hidden', background: 'var(--tf-panel)' }}>
+    <div ref={setChatRoot} className="tf-chat" style={{ display: 'flex', height: 'calc(100vh - 150px)', minHeight: 220, overflow: 'hidden' }}>
       <style>{`
         .tf-chat-actions { opacity: 0; transition: opacity 120ms ease; }
         .tf-chat-msg:hover .tf-chat-actions, .tf-chat-msg:focus-within .tf-chat-actions { opacity: 1; }
@@ -1300,79 +1368,74 @@ export default function ChatPage() {
           transition: resizing ? 'none' : 'width 160ms ease',
         }}
       >
-        <div style={{ padding: 12, borderBottom: '1px solid var(--tf-border)', display: 'flex', gap: 8 }}>
-          <div style={{ position: 'relative', flex: 1 }}>
-            <Search size={14} style={{ position: 'absolute', left: 10, top: 11, color: 'var(--tf-muted)' }} />
+        <div className="tf-chat-list-head">
+          <div className="tf-chat-list-bar">
+          <div className="tf-chat-search">
+            <Search size={15} aria-hidden="true" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Find a person…"
+              onKeyDown={(e) => { if (e.key === 'Escape') setSearch(''); }}
+              placeholder="Search people"
               aria-label="Find a person"
-              style={{ ...fieldStyle, padding: '8px 10px 8px 30px' }}
             />
+            {search && (
+              <button type="button" aria-label="Clear search" onClick={() => setSearch('')}><X size={14} /></button>
+            )}
           </div>
-          <button type="button" className="btn btn-primary btn-sm btn-icon" title="Create group" aria-label="Create group" onClick={() => setShowCreate(true)}>
-            <Plus size={16} />
-          </button>
-          {isWide && (
-            <button type="button" className="btn btn-ghost btn-sm btn-icon" title="Hide conversation list" aria-label="Hide conversation list" onClick={() => setOpen(false)}>
-              <PanelLeftClose size={16} />
+            <button type="button" className="tf-chat-new" title="New group" aria-label="Create group" onClick={() => setShowCreate(true)}>
+              <Plus size={15} /> <span>New group</span>
             </button>
-          )}
+            {isWide && (
+              <button type="button" className="tf-chat-tool" title="Hide conversation list" aria-label="Hide conversation list" onClick={() => setOpen(false)}>
+                <PanelLeftClose size={16} />
+              </button>
+            )}
+          </div>
         </div>
 
-        <div style={{ flex: 1, overflowY: 'auto', padding: 8 }}>
+        <div className="tf-chat-list-body" style={{ flex: 1, overflowY: 'auto' }}>
           {search.trim() ? (
             <>
-              <div style={{ ...sectionLabel, padding: '6px 10px' }}>People</div>
-              {people.length === 0 && <div style={{ padding: '8px 10px', fontSize: 13, color: 'var(--tf-muted)' }}>No one found.</div>}
+              <div className="tf-chat-section">People</div>
+              {people.length === 0 && <div className="tf-chat-hint">No one matches “{search.trim()}”.</div>}
               {people.map((u) => (
-                <button key={u.id} type="button" style={rowStyle(false)} onClick={() => openDm(u.id)}>
+                <button key={u.id} type="button" className={rowClass(false)} onClick={() => openDm(u.id)}>
                   <Avatar name={u.full_name || u.email} />
-                  <span style={{ minWidth: 0 }}>
-                    <span style={{ display: 'block', fontSize: 14, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.full_name || u.email}</span>
-                    <span style={{ display: 'block', fontSize: 12, color: 'var(--tf-muted)' }}>Start private chat</span>
+                  <span className="tf-chat-row-text">
+                    <span className="tf-chat-row-name">{u.full_name || u.email}</span>
+                    <span className="tf-chat-row-sub">Start a private chat</span>
                   </span>
-                  <MessageSquarePlus size={15} style={{ marginLeft: 'auto', color: 'var(--tf-muted)' }} />
+                  <MessageSquarePlus size={15} className="tf-chat-row-icon" />
                 </button>
               ))}
             </>
           ) : (
             <>
-              <div style={{ ...sectionLabel, padding: '6px 10px' }}>Everyone</div>
               {general && (
-                <button type="button" style={rowStyle(activeId === general.id)} onClick={() => selectConversation(general.id)}>
-                  <Avatar group />
-                  <span style={{ fontSize: 14, fontWeight: 600 }}>{general.name || 'General'}</span>
-                  {badge(unread[general.id])}
-                </button>
+                <>
+                  <div className="tf-chat-section">Everyone</div>
+                  {convRow(general, { title: general.name || 'General', sub: 'The whole workspace', avatar: <Avatar group /> })}
+                </>
               )}
-              <div style={{ ...sectionLabel, padding: '14px 10px 6px' }}>Groups</div>
+              <div className="tf-chat-section">Groups{teams.length > 0 && <span>{teams.length}</span>}</div>
               {teams.length === 0 && (
-                <div style={{ padding: '4px 10px', fontSize: 13, color: 'var(--tf-muted)', lineHeight: 1.45 }}>
-                  Use <b>+</b> to create a group with chosen people.
+                <div className="tf-chat-hint">
+                  Use <b>New group</b> to chat with a few chosen people.
                 </div>
               )}
-              {teams.map((c) => (
-                <button key={c.id} type="button" style={rowStyle(activeId === c.id)} onClick={() => selectConversation(c.id)}>
-                  <Avatar team />
-                  <span style={{ fontSize: 14, fontWeight: unread[c.id] ? 600 : 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</span>
-                  {badge(unread[c.id])}
-                </button>
-              ))}
-              <div style={{ ...sectionLabel, padding: '14px 10px 6px' }}>Private chats</div>
+              {teams.map((c) => convRow(c, {
+                title: c.name,
+                sub: `${c.chat_participants?.length || 0} members`,
+                avatar: <Avatar team />,
+              }))}
+              <div className="tf-chat-section">Private chats{directs.length > 0 && <span>{directs.length}</span>}</div>
               {directs.length === 0 && (
-                <div style={{ padding: '4px 10px', fontSize: 13, color: 'var(--tf-muted)', lineHeight: 1.45 }}>
-                  Search for a person above, or type <b>/name</b> in a chat, to start a private conversation.
+                <div className="tf-chat-hint">
+                  Search for someone above, or type <b>/name</b> in any chat, to start a private conversation.
                 </div>
               )}
-              {directs.map((c) => (
-                <button key={c.id} type="button" style={rowStyle(activeId === c.id)} onClick={() => selectConversation(c.id)}>
-                  <Avatar name={titleOf(c)} />
-                  <span style={{ fontSize: 14, fontWeight: unread[c.id] ? 600 : 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{titleOf(c)}</span>
-                  {badge(unread[c.id])}
-                </button>
-              ))}
+              {directs.map((c) => convRow(c, { title: titleOf(c), sub: 'Private', avatar: <Avatar name={titleOf(c)} /> }))}
             </>
           )}
         </div>
@@ -1417,72 +1480,128 @@ export default function ChatPage() {
           </div>
         )}
 
-        <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--tf-border)', display: 'flex', alignItems: 'center', gap: 10 }}>
+        {(active || (isWide && !listOpen) || (!showList && !isWide)) && (
+        <div className="tf-chat-head">
           {isWide && !listOpen && (
-            <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Show conversation list" title="Show conversation list" onClick={() => setOpen(true)}>
+            <button type="button" className="tf-chat-tool" aria-label="Show conversation list" title="Show conversation list" onClick={() => setOpen(true)}>
               <PanelLeftOpen size={16} />
             </button>
           )}
-          <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Back to chats" onClick={() => setMobileThread(false)} style={{ display: showList ? 'none' : undefined }}>
-            <ArrowLeft size={16} />
+          <button type="button" className="tf-chat-tool" aria-label="Back to chats" onClick={closeMobileThread} style={{ display: showList || isWide ? 'none' : undefined }}>
+            <ArrowLeft size={18} />
           </button>
-          {active && <Avatar name={titleOf(active)} group={active.type === 'group'} team={active.type === 'team'} />}
+          {active && <Avatar name={titleOf(active)} size={38} group={active.type === 'group'} team={active.type === 'team'} />}
           <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--tf-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{active ? titleOf(active) : 'Chat'}</div>
-            <div style={{ fontSize: 12, color: 'var(--tf-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
-              {active?.type === 'direct' && <><Lock size={11} /> Private — only you two can see this</>}
-              {active?.type === 'group' && 'Everyone in your organization'}
+            <div className="tf-chat-head-title">{active ? titleOf(active) : ''}</div>
+            <div className="tf-chat-head-sub">
+              {active?.type === 'direct' && <><Lock size={11} aria-hidden="true" /> Private · only you two can see this</>}
+              {active?.type === 'group' && 'Everyone in your workspace'}
               {active?.type === 'team' && `${active.chat_participants?.length || 0} members`}
             </div>
           </div>
           {active?.type === 'team' && (
-            <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label="Group info" title="Group info" onClick={() => { setRenameVal(active.name || ''); setShowInfo(true); }}>
+            <button type="button" className="tf-chat-tool" aria-label="Group info" title="Group info" onClick={() => { setRenameVal(active.name || ''); setShowInfo(true); }}>
               <Info size={17} />
             </button>
           )}
         </div>
+        )}
 
+        <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         <div
           ref={listRef}
           className="tf-chat-messages"
-          onScroll={(e) => { const t = e.currentTarget; stickRef.current = t.scrollHeight - t.scrollTop - t.clientHeight < 120; }}
+          role="log"
+          aria-label={active ? `Messages in ${titleOf(active)}` : 'Messages'}
+          onScroll={(e) => {
+            const t = e.currentTarget;
+            const fromBottom = t.scrollHeight - t.scrollTop - t.clientHeight;
+            stickRef.current = fromBottom < 120;
+            const far = fromBottom > 400;
+            if (far !== showJump) setShowJump(far);
+          }}
           style={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: '16px', display: 'flex', flexDirection: 'column', gap: 6 }}
         >
           {(loading || loadedId !== activeId) && messages.length === 0 && <div className="spinner" style={{ width: 20, height: 20, margin: 'auto' }} />}
-          {!loading && loadedId === activeId && messages.length === 0 && (
-            <div style={{ margin: 'auto', color: 'var(--tf-muted)', fontSize: 14 }}>No messages yet. Say hello 👋</div>
+          {!active && !loading && (
+            <div className="tf-chat-empty">
+              <span className="tf-chat-empty-icon"><MessageSquarePlus size={22} /></span>
+              <strong>Pick a conversation</strong>
+              <span>Choose a chat on the left, or search for someone to message.</span>
+            </div>
           )}
-          {messages.map((m, i) => {
+          {active && !loading && loadedId === activeId && messages.length === 0 && (
+            <div className="tf-chat-empty">
+              <span className="tf-chat-empty-icon"><Send size={20} /></span>
+              <strong>No messages yet</strong>
+              <span>{active.type === 'direct' ? `Say hello to ${titleOf(active)} 👋` : 'Start the conversation 👋'}</span>
+            </div>
+          )}
+          {messages.reduce((days, m, i) => {
+            const prev = messages[i - 1];
+            const next = messages[i + 1];
+            const newDay = !prev || new Date(prev.created_at).toDateString() !== new Date(m.created_at).toDateString();
+            // Each day is its own group, so only that day's divider sticks while you scroll through it.
+            if (newDay) days.push({ key: m.id, label: dayLabel(m.created_at), items: [] });
+            const items = days[days.length - 1].items;
             if (m.kind === 'system') {
-              return (
-                <div key={m.id} style={{ alignSelf: 'center', margin: '8px 0', padding: '4px 12px', borderRadius: 10, background: 'var(--tf-pearl)', color: 'var(--tf-muted)', fontSize: 12, textAlign: 'center' }}>
+              items.push(
+                <div key={m.id} className="tf-chat-system">
                   <b>{m.sender_id === meId ? 'You' : nameOf(m.sender_id)}</b> {m.body}
-                </div>
+                </div>,
               );
+              return days;
             }
             const mine = m.sender_id === meId;
-            const prev = messages[i - 1];
+            const runStart = newDay || !sameRun(prev, m);
+            const runEnd = !sameRun(m, next) || (next && new Date(next.created_at).toDateString() !== new Date(m.created_at).toDateString());
             const quoted = m.reply_to_id ? messageById[m.reply_to_id] : null;
-            return (
-              <MessageRow
-                key={m.id}
-                msg={m}
-                mine={mine}
-                showName={!mine && active?.type !== 'direct' && (prev?.sender_id !== m.sender_id || prev?.kind === 'system')}
-                senderName={nameOf(m.sender_id)}
-                quoted={quoted}
-                quotedName={quoted ? (quoted.sender_id === meId ? 'You' : nameOf(quoted.sender_id)) : ''}
-                highlighted={highlightId === m.id}
-                onReply={startReply}
-                onEdit={startEdit}
-                onDelete={removeMessage}
-                onJumpTo={jumpTo}
-                seenBy={seenByMessage[m.id] || null}
-                direct={active?.type === 'direct'}
-              />
+            items.push(
+              <React.Fragment key={m.id}>
+                <MessageRow
+                  msg={m}
+                  mine={mine}
+                  showName={!mine && active?.type !== 'direct' && runStart}
+                  senderName={nameOf(m.sender_id)}
+                  quoted={quoted}
+                  quotedName={quoted ? (quoted.sender_id === meId ? 'You' : nameOf(quoted.sender_id)) : ''}
+                  highlighted={highlightId === m.id}
+                  onReply={startReply}
+                  onEdit={startEdit}
+                  onDelete={removeMessage}
+                  onJumpTo={jumpTo}
+                  seenBy={seenByMessage[m.id] || null}
+                  direct={active?.type === 'direct'}
+                  runStart={runStart}
+                  runEnd={runEnd || !!seenByMessage[m.id]}
+                />
+              </React.Fragment>,
             );
-          })}
+            return days;
+          }, []).map((d) => (
+            <section key={`day-${d.key}`} className="tf-chat-daygroup" aria-label={d.label}>
+              <div className="tf-chat-day" role="separator"><span>{d.label}</span></div>
+              {d.items}
+            </section>
+          ))}
           <div ref={bottomRef} />
+        </div>
+        {showJump && (
+          <button
+            type="button"
+            className="tf-chat-jump"
+            aria-label="Jump to the latest message"
+            title="Jump to the latest message"
+            onClick={() => {
+              const el = listRef.current;
+              stickRef.current = true;
+              setShowJump(false);
+              if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+            }}
+          >
+            <ArrowDown size={18} />
+          </button>
+        )}
         </div>
 
         {error && <div style={{ padding: '6px 16px', fontSize: 13, color: 'var(--status-danger)' }}>{error}</div>}
@@ -1540,33 +1659,33 @@ export default function ChatPage() {
           </div>
         )}
 
-        <form onSubmit={send} style={{ position: 'relative', padding: 12, borderTop: '1px solid var(--tf-border)', display: 'flex', gap: 8, alignItems: 'center' }}>
+        <form onSubmit={send} className="tf-chat-composer" style={{ position: 'relative' }}>
           {slashMatches.length > 0 && (
-            <div style={{ position: 'absolute', left: 12, right: 12, bottom: '100%', background: 'var(--tf-panel)', border: '1px solid var(--tf-border)', borderRadius: 12, padding: 6, boxShadow: '0 8px 24px rgba(0,0,0,0.12)', zIndex: 5 }}>
+            <div className="tf-chat-popover" style={{ position: 'absolute', left: 12, right: 12, bottom: '100%', padding: 6, zIndex: 5 }}>
               <div style={{ fontSize: 11, color: 'var(--tf-muted)', padding: '4px 8px' }}>Start a private chat with…</div>
               {slashMatches.map((u) => (
-                <button key={u.id} type="button" style={rowStyle(false)} onClick={() => openDm(u.id)}>
+                <button key={u.id} type="button" className={rowClass(false)} onClick={() => openDm(u.id)}>
                   <Avatar name={u.full_name || u.email} size={28} />
-                  <span style={{ fontSize: 14 }}>{u.full_name || u.email}</span>
+                  <span className="tf-chat-row-name">{u.full_name || u.email}</span>
                 </button>
               ))}
             </div>
           )}
           <input ref={fileRef} type="file" multiple onChange={(e) => { stageFiles(Array.from(e.target.files || [])); e.target.value = ''; }} style={{ display: 'none' }} />
           {recording ? (
-            <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 10, padding: '8px 14px', border: '1px solid var(--status-danger)', borderRadius: 12, fontSize: 14 }}>
-              <span style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--status-danger)' }} />
-              Recording… {Math.floor(recSeconds / 60)}:{String(recSeconds % 60).padStart(2, '0')}
+            <div className="tf-chat-composer-box is-recording" role="status">
+              <span className="tf-chat-rec-dot" aria-hidden="true" />
+              <span style={{ fontVariantNumeric: 'tabular-nums' }}>Recording… {Math.floor(recSeconds / 60)}:{String(recSeconds % 60).padStart(2, '0')}</span>
               <button type="button" className="btn btn-ghost btn-sm" style={{ marginLeft: 'auto' }} onClick={() => stopRecording(true)}>Cancel</button>
               <button type="button" className="btn btn-primary btn-sm" onClick={() => stopRecording(false)}><Square size={13} /> Done</button>
             </div>
           ) : (
-            <>
-              <button type="button" className="btn btn-ghost btn-sm btn-icon tf-chat-icon-btn" aria-label="Attach file" title="Attach file" disabled={composerDisabled || sending || !!editingId} onClick={() => fileRef.current?.click()}>
-                <Paperclip size={16} />
+            <div className="tf-chat-composer-box">
+              <button type="button" className="tf-chat-tool" aria-label="Attach file" title="Attach a file (or paste / drop one)" disabled={composerDisabled || sending || !!editingId} onClick={() => fileRef.current?.click()}>
+                <Paperclip size={17} />
               </button>
-              <button type="button" className="btn btn-ghost btn-sm btn-icon tf-chat-icon-btn" aria-label="Record voice message" title="Record voice message" disabled={composerDisabled || sending || !!editingId} onClick={startRecording}>
-                <Mic size={16} />
+              <button type="button" className="tf-chat-tool" aria-label="Record voice message" title="Record a voice message" disabled={composerDisabled || sending || !!editingId} onClick={startRecording}>
+                <Mic size={17} />
               </button>
               <textarea
                 ref={inputRef}
@@ -1586,20 +1705,25 @@ export default function ChatPage() {
                     e.currentTarget.form?.requestSubmit();
                   }
                 }}
-                placeholder={pending.length ? 'Add a caption…' : active?.type === 'direct' ? `Message ${titleOf(active)}` : 'Message — or type /name for a private chat'}
+                placeholder={!active ? 'Pick a conversation to start' : pending.length ? 'Add a caption…' : active.type === 'direct' ? `Message ${titleOf(active)}` : roomyComposer ? `Message ${titleOf(active)} · /name for a private chat` : `Message ${titleOf(active)}`}
                 aria-label="Message"
                 disabled={composerDisabled}
-                style={{ ...fieldStyle, flex: 1, width: 'auto', minWidth: 0, padding: '10px 14px', borderRadius: 12, resize: 'none', lineHeight: 1.4, maxHeight: 160, overflowY: 'auto', tabSize: 2 }}
+                className="tf-chat-input"
+                style={{ flex: 1, width: 'auto', minWidth: 0, resize: 'none', lineHeight: 1.4, maxHeight: 160, overflowY: 'auto', tabSize: 2 }}
               />
               <button
                 type="submit"
-                className="btn btn-primary btn-sm tf-chat-icon-btn"
+                className="tf-chat-send"
                 disabled={(!text.trim() && !pending.length) || sending || composerDisabled}
                 aria-label={editingId ? 'Save edit' : 'Send message'}
+                title={editingId ? 'Save (Enter)' : 'Send (Enter)'}
               >
-                {sending ? <span className="spinner" style={{ width: 14, height: 14 }} /> : <Send size={15} />}
+                {sending ? <span className="spinner" style={{ width: 14, height: 14 }} /> : editingId ? <Check size={17} /> : <Send size={16} />}
               </button>
-            </>
+            </div>
+          )}
+          {!recording && text.length > 0 && (
+            <div className="tf-chat-keys" aria-hidden="true"><kbd>Enter</kbd> to send · <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line</div>
           )}
         </form>
       </div>
