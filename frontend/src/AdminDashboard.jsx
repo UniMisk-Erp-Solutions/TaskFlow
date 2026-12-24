@@ -1,8 +1,10 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Plus, Sparkles, Send, RefreshCw, Upload } from 'lucide-react';
+import { Plus, Sparkles, Send, RefreshCw, Upload, ArrowUpRight, ClipboardCheck, Clock, Video, CheckCircle2, CalendarCheck, AlertTriangle, CalendarClock, Users } from 'lucide-react';
 import CsvImportModal from './components/CsvImportModal';
 import { useAuth } from './AuthContext';
+import { useAppTheme } from './ThemeContext';
+import ThemeToggle from './components/ThemeToggle';
 import { useTasks } from './useTasks';
 import { useMeetings } from './useMeetings';
 import { useRealtime, useLiveRefresh } from './useRealtime';
@@ -47,21 +49,16 @@ function matchesAssigneeFilter(item, assigneeFilter) {
   return ids.includes(assigneeFilter);
 }
 
-function MiniStat({ label, value }) {
+// `tone` only changes the look in the light theme (pastel tiles, one black tile); the dark theme keeps neutral panels.
+function MiniStat({ label, value, icon: Icon, tone = 'white' }) {
   return (
-    <div className="tf-stat-mini">
-      <div
-        style={{
-          fontSize: 11,
-          color: 'var(--tf-muted)',
-          textTransform: 'uppercase',
-          letterSpacing: '0.06em',
-          fontWeight: 600,
-        }}
-      >
-        {label}
+    <div className={`tf-stat-mini tone-${tone}`}>
+      <div className="tf-stat-mini-top">
+        {Icon && <span className="tf-stat-mini-icon"><Icon size={16} strokeWidth={2} aria-hidden="true" /></span>}
+        <ArrowUpRight className="tf-stat-mini-arrow" size={15} strokeWidth={2} aria-hidden="true" />
       </div>
-      <div style={{ fontSize: 26, fontWeight: 600, color: 'var(--tf-text)', marginTop: 8, letterSpacing: '-0.02em' }}>{value ?? 0}</div>
+      <div className="tf-stat-mini-label">{label}</div>
+      <div className="tf-stat-mini-value">{value ?? 0}</div>
     </div>
   );
 }
@@ -69,6 +66,7 @@ function MiniStat({ label, value }) {
 export default function AdminDashboard() {
   useEffect(() => { preloadGoogleScript(); }, []);
   const { profile } = useAuth();
+  useAppTheme();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const { tasks, loading, refetch, createTask, updateStatus, moveTaskBoard, deleteTask, updateTask, submitTask, approveTask, requestTaskChanges, getTaskHistory } = useTasks();
@@ -367,6 +365,7 @@ export default function AdminDashboard() {
             {sendMsg && page === 'email' && (
               <span style={{ fontSize: 14, color: sendMsg.startsWith('Failed') ? 'var(--status-danger)' : 'var(--status-success)' }}>{sendMsg}</span>
             )}
+            <ThemeToggle />
             <button className="btn btn-ghost btn-sm btn-icon tf-header-ai-button" type="button" onClick={() => setShowAI(true)} aria-label="Open AI Assistant" title="AI Assistant">
               <Sparkles size={20} strokeWidth={2.2} />
             </button>
@@ -429,14 +428,14 @@ export default function AdminDashboard() {
                   gap: 10,
                 }}
               >
-                <MiniStat label="Pending approval" value={pendingApprovalCount} />
-                <MiniStat label="Pending tasks" value={overviewStats?.pending_tasks} />
-                <MiniStat label="Pending meetings" value={overviewStats?.pending_meetings} />
-                <MiniStat label="Completed tasks" value={overviewStats?.completed_tasks} />
-                <MiniStat label="Completed meetings" value={overviewStats?.completed_meetings} />
-                <MiniStat label="Overdue tasks" value={overviewStats?.overdue_tasks} />
-                <MiniStat label="Overdue meetings" value={overviewStats?.overdue_meetings} />
-                <MiniStat label="Team members" value={overviewStats?.total_users} />
+                <MiniStat label="Pending approval" value={pendingApprovalCount} icon={ClipboardCheck} tone="ink" />
+                <MiniStat label="Pending tasks" value={overviewStats?.pending_tasks} icon={Clock} tone="lavender" />
+                <MiniStat label="Pending meetings" value={overviewStats?.pending_meetings} icon={Video} tone="sky" />
+                <MiniStat label="Completed tasks" value={overviewStats?.completed_tasks} icon={CheckCircle2} tone="lime" />
+                <MiniStat label="Completed meetings" value={overviewStats?.completed_meetings} icon={CalendarCheck} tone="mint" />
+                <MiniStat label="Overdue tasks" value={overviewStats?.overdue_tasks} icon={AlertTriangle} tone="rose" />
+                <MiniStat label="Overdue meetings" value={overviewStats?.overdue_meetings} icon={CalendarClock} tone="yellow" />
+                <MiniStat label="Team members" value={overviewStats?.total_users} icon={Users} tone="white" />
               </div>
 
               {pendingApprovalCount > 0 && (
@@ -499,6 +498,7 @@ export default function AdminDashboard() {
 
               {overdue.length > 0 && (
                 <div
+                  className="tf-overdue-banner"
                   style={{
                     background: 'rgb(73 40 41 / 29%)',
                     border: '1px solid rgb(185 22 27)',

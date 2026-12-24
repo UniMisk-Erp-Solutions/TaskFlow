@@ -1,48 +1,83 @@
-import React, { createContext, useContext, useEffect, useMemo } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 /**
- * TaskFlow is always shown in its dark blue look; there is no light mode and no theme switch.
+ * TaskFlow has two looks:
  *
- *   • `data-theme="dark"` on <html>  → dashboards (CSS vars `--tf-*`)
- *   • `class="dark"`        on <html>  → anything styled with Tailwind's dark variant
+ *   • dark  – the dark blue/black look (default, and the only look of the public site and the login page)
+ *   • light – pastel lime / lavender / sky on warm white, used inside the dashboards only
  *
- * `useTheme()` stays so components (for example the whiteboard) can still ask which theme is active.
+ * The person's choice is remembered on this device. It only takes effect while a dashboard is on screen:
+ * dashboards call `useAppTheme()`, and everything else (landing pages, login, legal pages) stays dark.
+ *
+ *   • `data-theme="…"` on <html>  → dashboards (CSS vars `--tf-*`)
+ *   • `class="dark"`   on <html>  → anything styled with Tailwind's dark variant
  */
 
-const THEME = 'dark';
+const STORAGE_KEY = 'taskflow:theme';
+const DEFAULT_PREFERENCE = 'dark';
+
+function readPreference() {
+  try {
+    return window.localStorage.getItem(STORAGE_KEY) === 'light' ? 'light' : DEFAULT_PREFERENCE;
+  } catch (_err) {
+    return DEFAULT_PREFERENCE; // storage can be blocked (private mode etc.)
+  }
+}
+
+function applyTheme(theme) {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  root.setAttribute('data-theme', theme);
+  root.classList.toggle('dark', theme === 'dark');
+  root.classList.toggle('light', theme === 'light');
+  root.style.colorScheme = theme;
+}
 
 const ThemeContext = createContext({
-  theme: THEME,
+  theme: 'dark',
+  preference: DEFAULT_PREFERENCE,
   toggle: () => {},
   toggleTheme: () => {},
   setTheme: () => {},
+  registerAppSurface: () => () => {},
 });
 
-function applyTheme() {
-  if (typeof document === 'undefined') return;
-  const root = document.documentElement;
-  root.setAttribute('data-theme', THEME);
-  root.classList.remove('light');
-  root.classList.add(THEME);
-  root.style.colorScheme = THEME;
-}
-
 export function ThemeProvider({ children }) {
-  applyTheme();
-  useEffect(() => {
-    applyTheme();
-    // Forget any light-mode choice saved by an older version of the app.
-    try {
-      window.localStorage.removeItem('taskflow-theme');
-      window.localStorage.removeItem('theme');
-    } catch (_err) {
-      // ignore (privacy mode etc.)
-    }
+  const [preference, setPreference] = useState(readPreference);
+  // How many dashboard screens are mounted right now (normally 0 or 1).
+  const [appSurfaces, setAppSurfaces] = useState(0);
+  const theme = appSurfaces > 0 ? preference : 'dark';
+
+  applyTheme(theme);
+  useEffect(() => { applyTheme(theme); }, [theme]);
+
+  const setTheme = useCallback((next) => {
+    const value = next === 'light' ? 'light' : 'dark';
+    setPreference(value);
+    try { window.localStorage.setItem(STORAGE_KEY, value); } catch (_err) { /* ignore */ }
   }, []);
-  const value = useMemo(() => ({ theme: THEME, toggle: () => {}, toggleTheme: () => {}, setTheme: () => {} }), []);
+  const toggle = useCallback(() => setTheme(preference === 'light' ? 'dark' : 'light'), [preference, setTheme]);
+  const registerAppSurface = useCallback(() => {
+    setAppSurfaces((n) => n + 1);
+    return () => setAppSurfaces((n) => Math.max(0, n - 1));
+  }, []);
+
+  const value = useMemo(
+    () => ({ theme, preference, toggle, toggleTheme: toggle, setTheme, registerAppSurface }),
+    [theme, preference, toggle, setTheme, registerAppSurface],
+  );
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 
 export function useTheme() {
   return useContext(ThemeContext);
+}
+
+/** Call from a dashboard screen: the saved light/dark choice applies while it is mounted. */
+export function useAppTheme() {
+  const ctx = useContext(ThemeContext);
+  const register = useRef(ctx.registerAppSurface);
+  register.current = ctx.registerAppSurface;
+  useEffect(() => register.current(), []);
+  return ctx;
 }

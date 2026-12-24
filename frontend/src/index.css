@@ -1120,6 +1120,16 @@ main { padding-bottom: 0; }
 .taskflow-sidebar.is-collapsed > div:last-child > button { justify-content: center !important; padding: 10px 6px !important; }
 @media (max-width: 760px) { .taskflow-sidebar-toggle { display: none; } }
 
+/* Sidebar menu: scrolls on its own (header and profile stay put) with an overlay scrollbar that fades in while scrolling. */
+.taskflow-sidebar > div:first-child, .taskflow-sidebar > div:last-child { flex-shrink: 0; }
+.taskflow-sidebar-scroll { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; }
+.taskflow-sidebar-scroll > nav { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.taskflow-sidebar-scroll > nav::-webkit-scrollbar { display: none; }
+.taskflow-sidebar-scroll > nav > button { flex-shrink: 0; }
+.taskflow-sidebar-thumb { position: absolute; top: 0; right: 2px; width: 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.34); opacity: 0; pointer-events: none; transition: opacity 450ms ease; }
+.taskflow-sidebar-thumb.is-visible { opacity: 1; transition-duration: 120ms; }
+@media (prefers-reduced-motion: reduce) { .taskflow-sidebar-thumb { transition: none; } }
+
 /* Review dialog: optional end time */
 .kanban-end-time { display: grid; gap: 8px; margin: 0 0 18px; padding: 12px; border: 1px solid var(--tf-border); border-radius: 10px; background: var(--tf-page); }
 .kanban-end-toggle { display: flex; align-items: center; gap: 8px; color: var(--tf-text); font-size: 14px; cursor: pointer; }
@@ -2436,3 +2446,202 @@ select.input option, select.select option { font-size: 15px; padding: 6px 10px; 
   font-size: 15px !important;
   line-height: 22px !important;
 }
+
+
+/* ═══ Stat tiles (shared structure; the light theme adds colour below) ═══════════════════════════════════ */
+.tf-stat-mini { display: flex; flex-direction: column; }
+.tf-stat-mini-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.tf-stat-mini-icon { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--tf-pearl); color: var(--tf-subhead); }
+.tf-stat-mini-arrow { color: var(--tf-muted); opacity: .7; }
+.tf-stat-mini-label { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--tf-muted); }
+.tf-stat-mini-value { margin-top: 6px; font-size: 26px; font-weight: 600; letter-spacing: -0.02em; color: var(--tf-text); }
+.tf-stat > div:first-child { display: flex; align-items: center; gap: 6px; }
+.tf-stat-icon { display: none; flex: 0 0 auto; }
+
+
+/* ═══════════════════════════════════════════════════════════════════════════════════════════════════════
+ * LIGHT THEME — only inside the dashboards (see ThemeContext.jsx); the public site and login stay dark.
+ *   • Everywhere: calm warm-white page, white cards with hairlines, black pills for primary actions
+ *     (the dashboard reference).
+ *   • Overview: one black stat tile, white tiles with small pastel icon chips (the dashboard reference).
+ *   • Calendar page only: the lime → lavender → sky panel with a white grid inside (the calendar reference).
+ * ═══════════════════════════════════════════════════════════════════════════════════════════════════════ */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --tint-lime: #e4f56c;
+  --tint-lavender: #d7cefb;
+  --tint-sky: #cfe2f3;
+  --tint-mint: #d5eee1;
+  --tint-yellow: #f6eba0;
+  --tint-rose: #f9dbe4;
+
+  --color-primary: #5b45d6;
+  --color-primary-focus: #4834b8;
+  --color-primary-deep: #3a2a99;
+  --color-action: #111114;
+  --color-action-focus: #2e2e35;
+  --color-primary-on-dark: #c2b8ff;
+  --color-on-primary: #ffffff;
+  --color-nav-black: #111114;
+
+  --color-ink: #111114;
+  --color-ink-muted-80: #3c3c44;
+  --color-ink-muted-48: #74747d;
+
+  --color-canvas: #ffffff;
+  --color-canvas-parchment: #f4f4f1;
+  --color-surface-pearl: #f6f6f3;
+  --color-surface-chip: rgba(17, 17, 20, 0.05);
+  --color-hairline: #ebebe6;
+  --color-divider-soft: #f0f0ec;
+
+  --st-neutral: #62656f;  --st-neutral-bg: #efeff0;
+  --st-purple: #5b45d6;   --st-purple-bg: #ece8fd;
+  --st-orange: #a85a17;   --st-orange-bg: #fbecd9;
+  --st-green: #1c7a45;    --st-green-bg: #e1f3e8;
+  --st-red: #b9353d;      --st-red-bg: #fbe3e5;
+  --st-blue: #2f5fb8;     --st-blue-bg: #e2ebfa;
+  --st-pink: #b0386a;     --st-pink-bg: #fbe2ec;
+
+  --status-success: #1c7a45;
+  --status-success-bg: #e1f3e8;
+  --status-warning: #a85a17;
+  --status-warning-bg: #fbecd9;
+  --status-danger: #b9353d;
+  --status-danger-bg: #fbe3e5;
+  --status-info-bg: #ece8fd;
+
+  --tf-border-soft: #ebebe6;
+  --tf-glass-bg: rgba(244, 244, 241, 0.82);
+  --tf-glass-border: rgba(17, 17, 20, 0.05);
+  --tf-focus-ring: rgba(91, 69, 214, 0.2);
+}
+
+:root[data-theme="light"] .tf-app-shell { background: #f4f4f1; }
+:root[data-theme="light"] ::-webkit-scrollbar-thumb { background: rgba(17, 17, 20, 0.14); }
+
+/* Cards: white, hairline, barely-there shadow. */
+:root[data-theme="light"] .card,
+:root[data-theme="light"] .tf-panel,
+:root[data-theme="light"] .tf-stat-mini {
+  background: #ffffff;
+  border-color: #ebebe6;
+  border-radius: 20px;
+  box-shadow: 0 1px 2px rgba(17, 17, 20, 0.03);
+}
+
+/* Buttons: black pill for the main action, white pill with hairline for the rest. */
+:root[data-theme="light"] .btn-ghost { background: #ffffff; color: var(--tf-text); border-color: #e4e4de; }
+:root[data-theme="light"] .btn-ghost:hover:not(:disabled) { background: #f6f6f3; color: var(--tf-text); border-color: #d9d9d2; }
+
+/* Sidebar: white, quiet grey items, the current page as a black pill. */
+:root[data-theme="light"] .taskflow-sidebar { background: #ffffff !important; border-right-color: #ebebe6 !important; }
+:root[data-theme="light"] .taskflow-sidebar nav button { color: #6c6c74 !important; }
+:root[data-theme="light"] .taskflow-sidebar nav button:hover { color: var(--tf-text) !important; background: #f4f4f1 !important; }
+:root[data-theme="light"] .taskflow-sidebar nav button[aria-current="page"] {
+  background: #111114 !important;
+  color: #ffffff !important;
+  border-left-color: transparent !important;
+  padding-left: 12px !important;
+  font-weight: 500 !important;
+}
+:root[data-theme="light"] .taskflow-sidebar-thumb { background: rgba(17, 17, 20, 0.28); }
+
+/* ── Overview stat tiles (dashboard reference): one black tile, the rest white with a pastel icon chip ── */
+:root[data-theme="light"] .tf-stat-mini { padding: 16px 16px 18px; min-height: 132px; }
+:root[data-theme="light"] .tf-stat-mini-top { margin-bottom: 0; }
+:root[data-theme="light"] .tf-stat-mini-icon { width: 30px; height: 30px; color: #111114; background: #f1f1ed; }
+:root[data-theme="light"] .tf-stat-mini-arrow {
+  box-sizing: content-box; padding: 6px; border-radius: 50%;
+  border: 1px solid #e6e6e0; color: #111114; opacity: 1; width: 13px; height: 13px;
+}
+:root[data-theme="light"] .tf-stat-mini-label {
+  margin-top: 14px; font-size: 13px; font-weight: 500; letter-spacing: -0.01em; text-transform: none; color: #6c6c74;
+}
+:root[data-theme="light"] .tf-stat-mini-value {
+  margin-top: auto; padding-top: 4px; font-family: var(--font-display); font-size: 36px; font-weight: 500;
+  line-height: 1; letter-spacing: -0.035em; color: #111114;
+}
+:root[data-theme="light"] .tf-stat-mini.tone-lime .tf-stat-mini-icon { background: var(--tint-lime); }
+:root[data-theme="light"] .tf-stat-mini.tone-lavender .tf-stat-mini-icon { background: var(--tint-lavender); }
+:root[data-theme="light"] .tf-stat-mini.tone-sky .tf-stat-mini-icon { background: var(--tint-sky); }
+:root[data-theme="light"] .tf-stat-mini.tone-mint .tf-stat-mini-icon { background: var(--tint-mint); }
+:root[data-theme="light"] .tf-stat-mini.tone-yellow .tf-stat-mini-icon { background: var(--tint-yellow); }
+:root[data-theme="light"] .tf-stat-mini.tone-rose .tf-stat-mini-icon { background: var(--tint-rose); }
+:root[data-theme="light"] .tf-stat-mini.tone-ink { background: #111114; border-color: #111114; }
+:root[data-theme="light"] .tf-stat-mini.tone-ink .tf-stat-mini-icon { background: var(--tint-lime); color: #111114; }
+:root[data-theme="light"] .tf-stat-mini.tone-ink .tf-stat-mini-arrow { border-color: rgba(255, 255, 255, 0.22); color: #ffffff; }
+:root[data-theme="light"] .tf-stat-mini.tone-ink .tf-stat-mini-label { color: rgba(255, 255, 255, 0.62); }
+:root[data-theme="light"] .tf-stat-mini.tone-ink .tf-stat-mini-value { color: #ffffff; }
+@media (min-width: 900px) {
+  :root[data-theme="light"] .tf-stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: 12px !important; }
+}
+
+/* Employee / manager summary: the same tiles — four separate white cards, the first one black. */
+:root[data-theme="light"] .tf-stat-row { border: 0 !important; background: transparent !important; overflow: visible !important; gap: 12px; }
+:root[data-theme="light"] .tf-stat-row > .tf-stat,
+:root[data-theme="light"] .tf-stat-row > .tf-stat:nth-child(2n) {
+  border: 1px solid #ebebe6 !important;
+  border-radius: 20px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(17, 17, 20, 0.03);
+}
+:root[data-theme="light"] .tf-stat > div:first-child { text-transform: none !important; letter-spacing: -0.01em !important; font-size: 13px !important; font-weight: 500 !important; color: #6c6c74 !important; }
+:root[data-theme="light"] .tf-stat > div:last-child { font-weight: 500 !important; letter-spacing: -0.035em !important; }
+:root[data-theme="light"] .tf-stat-icon { display: inline-block; box-sizing: content-box; padding: 5px; border-radius: 50%; color: #111114; background: #f1f1ed; }
+:root[data-theme="light"] .tf-stat.tone-lime .tf-stat-icon { background: var(--tint-lime); }
+:root[data-theme="light"] .tf-stat.tone-yellow .tf-stat-icon { background: var(--tint-yellow); }
+:root[data-theme="light"] .tf-stat.tone-rose .tf-stat-icon { background: var(--tint-rose); }
+:root[data-theme="light"] .tf-stat-row > .tf-stat.tone-ink { background: #111114 !important; border-color: #111114 !important; }
+:root[data-theme="light"] .tf-stat.tone-ink .tf-stat-icon { background: var(--tint-lime); }
+:root[data-theme="light"] .tf-stat.tone-ink > div:first-child { color: rgba(255, 255, 255, 0.62) !important; }
+:root[data-theme="light"] .tf-stat.tone-ink > div:last-child { color: #ffffff !important; }
+@media (max-width: 760px) {
+  :root[data-theme="light"] .tf-stat-row { gap: 6px !important; }
+  :root[data-theme="light"] .tf-stat-row > .tf-stat { border-radius: 14px; }
+  :root[data-theme="light"] .tf-stat-icon { display: none; }
+  :root[data-theme="light"] .tf-stat-mini { min-height: 112px; }
+}
+
+/* Overdue banners: a soft rose card instead of the dark red strip. */
+:root[data-theme="light"] .tf-overdue-banner,
+:root[data-theme="light"] .employee-overdue-banner { background: var(--tint-rose) !important; border: 0 !important; border-radius: 16px !important; }
+:root[data-theme="light"] .tf-overdue-banner > span,
+:root[data-theme="light"] .employee-overdue-banner > span { color: #8f1f36 !important; font-size: 16px !important; font-weight: 600 !important; }
+
+/* ── Calendar page (calendar reference): gradient panel, white grid inside, today in a lime circle ── */
+:root[data-theme="light"] .calendar-month {
+  border: 0 !important;
+  border-radius: 28px !important;
+  padding: 10px 12px 12px;
+  background: linear-gradient(115deg, #e4f56c 0%, #dfeea8 22%, #d9d2f7 58%, #c9dff2 100%) !important;
+}
+:root[data-theme="light"] .calendar-month-toolbar { background: transparent !important; border-bottom: 0 !important; padding: 10px 8px 12px !important; }
+:root[data-theme="light"] .calendar-month-toolbar > div:first-child > div { font-family: var(--font-display); font-size: 22px !important; font-weight: 600 !important; letter-spacing: -0.02em; color: #111114 !important; }
+:root[data-theme="light"] .calendar-month-toolbar .btn-icon { background: #111114; color: #ffffff; border-color: #111114; }
+:root[data-theme="light"] .calendar-month-toolbar .btn-icon:hover:not(:disabled) { background: #2e2e35; color: #ffffff; border-color: #2e2e35; }
+:root[data-theme="light"] .calendar-month-toolbar .input,
+:root[data-theme="light"] .calendar-month-toolbar .select { background-color: rgba(255, 255, 255, 0.78); border-color: transparent; }
+:root[data-theme="light"] .tf-cal-legend { background: transparent; border-bottom: 0 !important; padding: 0 8px 10px !important; }
+:root[data-theme="light"] .tf-cal-legend > span { color: #3c3c44 !important; }
+:root[data-theme="light"] .calendar-grid-scroll { background: #ffffff; border-radius: 22px; overflow: hidden; }
+:root[data-theme="light"] .calendar-weekdays { border-bottom-color: #f0f0ec !important; }
+:root[data-theme="light"] .calendar-weekdays > div { color: #74747d !important; font-weight: 500; }
+:root[data-theme="light"] .tf-cal-day { border-color: #f0f0ec !important; }
+:root[data-theme="light"] .tf-cal-day.is-out { background: #fafaf8 !important; }
+:root[data-theme="light"] .tf-cal-day.is-out .tf-cal-daynum { color: #b7b7bd !important; }
+:root[data-theme="light"] .tf-cal-daynum { font-size: 13px !important; color: #111114 !important; }
+:root[data-theme="light"] .tf-cal-day.is-today .tf-cal-daynum {
+  display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+  background: var(--tint-lime); font-weight: 700 !important;
+}
+:root[data-theme="light"] .tf-cal-chip { border-radius: 8px !important; padding: 4px 8px !important; font-weight: 500; }
+:root[data-theme="light"] .tf-cal-chip.is-task { background: var(--tint-lavender) !important; color: #2b1f78 !important; }
+:root[data-theme="light"] .tf-cal-chip.is-meeting { background: var(--tint-sky) !important; color: #183f66 !important; }
+:root[data-theme="light"] .calendar-weekdays,
+:root[data-theme="light"] .calendar-days { grid-template-columns: repeat(7, minmax(0, 1fr)) !important; }
+:root[data-theme="light"] .tf-cal-legend > span > span { width: 9px !important; height: 9px !important; border-radius: 50% !important; }
+:root[data-theme="light"] .tf-cal-legend > span:nth-child(1) > span { background: #8f7ff0 !important; }
+:root[data-theme="light"] .tf-cal-legend > span:nth-child(2) > span { background: #7fb0dc !important; }
+:root[data-theme="light"] .tf-cal-day.is-today .tf-cal-daynum { margin: -4px 0 2px -5px; }

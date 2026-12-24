@@ -45,6 +45,40 @@ const MANAGER_NAV = [
   ...EMPLOYEE_NAV.filter((n) => n.id !== 'tasks'),
 ];
 
+// The menu scrolls on its own, with a thin overlay scrollbar (macOS style) that shows only while scrolling.
+// The native scrollbar is hidden in CSS, so the thumb never takes width away from the menu.
+function ScrollingNav({ children }) {
+  const thumbRef = useRef(null);
+  const hideTimer = useRef(null);
+
+  useEffect(() => () => clearTimeout(hideTimer.current), []);
+
+  const showThumb = (event) => {
+    const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
+    const thumb = thumbRef.current;
+    const range = scrollHeight - clientHeight;
+    if (!thumb || range <= 0) return;
+    const inset = 4;
+    const track = clientHeight - inset * 2;
+    const height = Math.max(32, (clientHeight / scrollHeight) * track);
+    const progress = Math.min(1, Math.max(0, scrollTop / range));
+    thumb.style.height = `${height}px`;
+    thumb.style.transform = `translateY(${inset + progress * (track - height)}px)`;
+    thumb.classList.add('is-visible');
+    clearTimeout(hideTimer.current);
+    hideTimer.current = setTimeout(() => thumb.classList.remove('is-visible'), 900);
+  };
+
+  return (
+    <div className="taskflow-sidebar-scroll">
+      <nav onScroll={showThumb} style={{ padding: '10px', display: 'flex', flexDirection: 'column', gap: 2 }}>
+        {children}
+      </nav>
+      <span ref={thumbRef} className="taskflow-sidebar-thumb" aria-hidden="true" />
+    </div>
+  );
+}
+
 export default function Sidebar({ active, onNav, role = 'admin' }) {
   const { profile, signOut } = useAuth();
   const chatUnread = useChatUnread(!!profile);
@@ -179,7 +213,7 @@ export default function Sidebar({ active, onNav, role = 'admin' }) {
         </button>
       </div>
 
-      <nav style={{ flex: 1, padding: '10px', display: 'flex', flexDirection: 'column', gap: 2 }}>
+      <ScrollingNav>
         {navItems.map(({ id, icon: Icon, label }) => {
           const isActive = active === id;
           return (
@@ -229,7 +263,7 @@ export default function Sidebar({ active, onNav, role = 'admin' }) {
             </button>
           );
         })}
-      </nav>
+      </ScrollingNav>
 
       <div style={{ padding: '12px', borderTop: '1px solid var(--tf-border)' }}>
         <div style={{ padding: '8px 10px', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 10, borderRadius: 11, background: active === 'profile' ? 'var(--tf-pearl)' : 'transparent' }}>

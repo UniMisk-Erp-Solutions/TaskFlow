@@ -140,7 +140,7 @@ export default function CalenderView({
           </div>
         </div>
 
-        <div style={{ padding: '10px 16px', borderBottom: '1px solid var(--tf-border)', display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div className="tf-cal-legend" style={{ padding: '10px 16px', borderBottom: '1px solid var(--tf-border)', display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--tf-muted)' }}>
             <span style={{ width: 10, height: 10, borderRadius: 2, background: 'var(--color-primary)', display: 'inline-block' }} />
             Tasks ({monthTaskCount})
@@ -168,8 +168,8 @@ export default function CalenderView({
             const isToday = date === today;
 
             return (
-              <div key={date} style={{ minHeight: 110, borderRight: '1px solid var(--color-divider-soft)', borderBottom: '1px solid var(--color-divider-soft)', padding: 8, background: inMonth ? 'var(--tf-panel)' : 'var(--tf-pearl)' }}>
-                <div style={{ fontSize: 12, color: isToday ? 'var(--tf-text)' : inMonth ? 'var(--tf-muted)' : 'var(--tf-muted)', marginBottom: 6, fontWeight: isToday ? 600 : 400 }}>
+              <div key={date} className={`tf-cal-day${isToday ? ' is-today' : ''}${inMonth ? '' : ' is-out'}`} style={{ minHeight: 110, borderRight: '1px solid var(--color-divider-soft)', borderBottom: '1px solid var(--color-divider-soft)', padding: 8, background: inMonth ? 'var(--tf-panel)' : 'var(--tf-pearl)' }}>
+                <div className="tf-cal-daynum" style={{ fontSize: 12, color: isToday ? 'var(--tf-text)' : inMonth ? 'var(--tf-muted)' : 'var(--tf-muted)', marginBottom: 6, fontWeight: isToday ? 600 : 400 }}>
                   {day.getDate()}
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -180,6 +180,7 @@ export default function CalenderView({
                       title={e.type === 'meeting' && e.meeting_time ? `${formatMeetingTime(e.meeting_time)} • ${e.name}` : e.name}
                       disabled={!onSelectEvent}
                       onClick={() => onSelectEvent?.(e.payload)}
+                      className={`tf-cal-chip ${e.type === 'task' ? 'is-task' : 'is-meeting'}`}
                       style={{
                         fontFamily: 'inherit',
                         border: 'none',

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ChevronDown, ChevronRight, Plus, RefreshCw, Sparkles } from 'lucide-react';
+import { ChevronDown, ChevronRight, Plus, RefreshCw, Sparkles, ListChecks, Clock, CheckCircle2, AlertTriangle } from 'lucide-react';
 import api from './api';
 import { preloadGoogleScript } from './lib/googleCalendar';
 import { localYmd } from './lib/localDate';
@@ -9,6 +9,8 @@ import ProjectsPanel from './components/ProjectsPanel';
 import TaskForm from './components/TaskForm';
 import MeetingForm from './components/MeetingForm';
 import { useAuth } from './AuthContext';
+import { useAppTheme } from './ThemeContext';
+import ThemeToggle from './components/ThemeToggle';
 import { useTasks } from './useTasks';
 import { useMeetings } from './useMeetings';
 import { useRealtime, useLiveRefresh } from './useRealtime';
@@ -32,9 +34,10 @@ import { AddUserPage, ApprovalsPage, AssignTaskPage, TeamsPage, useManagerTeams 
 import { lazy, Suspense } from 'react';
 const WhiteboardPage = lazy(() => import('./components/WhiteboardPage'));
 
-function Stat({ label, value, color }) {
+// `tone` only changes the look in the light theme (pastel tiles, one black tile).
+function Stat({ label, value, color, icon: Icon, tone = 'white' }) {
   return (
-    <div style={{ flex: 1, padding: '17px 18px', borderRight: '1px solid var(--tf-border)', minWidth: 100 }}>
+    <div className={`tf-stat tone-${tone}`} style={{ flex: 1, padding: '17px 18px', borderRight: '1px solid var(--tf-border)', minWidth: 100 }}>
       <div
         style={{
           fontSize: 11,
@@ -45,6 +48,7 @@ function Stat({ label, value, color }) {
           marginBottom: 6,
         }}
       >
+        {Icon && <Icon className="tf-stat-icon" size={14} strokeWidth={2.2} aria-hidden="true" />}
         {label}
       </div>
       <div style={{ fontSize: 28, fontWeight: 600, color: color || 'var(--tf-text)', letterSpacing: '-0.02em', fontFamily: 'var(--font-display)' }}>{value}</div>
@@ -116,6 +120,7 @@ export default function EmployeeDashboard({ role = 'employee' }) {
   const isManager = role === 'manager';
   const basePath = isManager ? '/manager' : '/dashboard';
   const { profile } = useAuth();
+  useAppTheme();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const selfAssigneePreset = profile?.id ? [profile.id] : [];
@@ -244,6 +249,7 @@ export default function EmployeeDashboard({ role = 'employee' }) {
             </div>
           </div>
           <div className="employee-header-actions">
+            <ThemeToggle />
             <button type="button" className="btn btn-ghost btn-sm btn-icon tf-header-ai-button" onClick={() => setShowAI(true)} aria-label="Open AI Assistant" title="AI Assistant">
               <Sparkles size={20} strokeWidth={2.2} />
             </button>
@@ -280,10 +286,10 @@ export default function EmployeeDashboard({ role = 'employee' }) {
 
         {page !== 'notifications' && page !== 'timer' && page !== 'profile' && page !== 'chat' && page !== 'files' && page !== 'whiteboard' && page !== 'leave' && !isManagerPage && page !== 'meetings' && (
         <div className="tf-stat-row" style={{ border: '1px solid var(--tf-border)', borderRadius: 18, display: 'flex', background: 'var(--tf-panel)', marginBottom: 28, overflow: 'hidden', boxShadow: 'none' }}>
-          <Stat label="Total" value={stats.total} />
-          <Stat label="Pending" value={stats.pending} color="var(--status-warning)" />
-          <Stat label="Completed" value={stats.completed} color="var(--status-success)" />
-          <Stat label="Overdue" value={stats.overdue} color={stats.overdue > 0 ? 'var(--status-danger)' : 'var(--tf-text)'} />
+          <Stat label="Total" value={stats.total} icon={ListChecks} tone="ink" />
+          <Stat label="Pending" value={stats.pending} color="var(--status-warning)" icon={Clock} tone="yellow" />
+          <Stat label="Completed" value={stats.completed} color="var(--status-success)" icon={CheckCircle2} tone="lime" />
+          <Stat label="Overdue" value={stats.overdue} color={stats.overdue > 0 ? 'var(--status-danger)' : 'var(--tf-text)'} icon={AlertTriangle} tone="rose" />
         </div>
         )}
 
