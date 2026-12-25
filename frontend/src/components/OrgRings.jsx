@@ -8,6 +8,11 @@ const RINGS = [
   { role: 'manager', label: 'Managers', note: 'Run their teams’ work', radius: 33, tone: 'lavender' },
   { role: 'employee', label: 'Employees', note: 'Work on assigned tasks', radius: 45, tone: 'sky' },
 ];
+// Admin → Employee workspaces have no managers: two circles, spaced out to fill the picture.
+const FLAT_RINGS = [
+  { ...RINGS[0], radius: 24 },
+  { ...RINGS[2], radius: 43 },
+];
 const AVATAR_PCT = 9.5; // avatar diameter as a share of the stage width
 const GAP_PCT = 1.6;
 
@@ -18,8 +23,9 @@ function initials(user) {
   return name.slice(0, 2).toUpperCase();
 }
 
-function roleOf(user) {
-  return user.role === 'admin' || user.role === 'manager' ? user.role : 'employee';
+function roleOf(user, flat = false) {
+  if (user.role === 'admin') return 'admin';
+  return user.role === 'manager' && !flat ? 'manager' : 'employee';
 }
 
 /** How many avatars fit around a ring of this radius without overlapping. */
@@ -28,16 +34,18 @@ function capacity(radius) {
 }
 
 /** Which ring a point (in stage percent, measured from the centre) falls into. Outside the picture: none. */
-function ringAt(dist) {
+function ringAt(dist, rings = RINGS) {
   if (dist > 52) return null;
-  if (dist < (RINGS[0].radius + RINGS[1].radius) / 2) return RINGS[0];
-  if (dist < (RINGS[1].radius + RINGS[2].radius) / 2) return RINGS[1];
-  return RINGS[2];
+  for (let i = 0; i < rings.length - 1; i += 1) {
+    if (dist < (rings[i].radius + rings[i + 1].radius) / 2) return rings[i];
+  }
+  return rings[rings.length - 1];
 }
 
 const DRAG_THRESHOLD = 5; // px of movement before a press becomes a drag rather than a click
 
-export default function OrgRings({ users = [], orgName = '', onSelect, onAdd, onMove, lockedId }) {
+export default function OrgRings({ users = [], orgName = '', flat = false, onSelect, onAdd, onMove, lockedId }) {
+  const rings = flat ? FLAT_RINGS : RINGS;
   const stageRef = useRef(null);
   const pressRef = useRef(null); // { user, x, y, dragging }
   const [drag, setDrag] = useState(null); // { id, left, top, target }
@@ -61,7 +69,7 @@ export default function OrgRings({ users = [], orgName = '', onSelect, onAdd, on
     if (!press.dragging && Math.hypot(e.clientX - press.x, e.clientY - press.y) < DRAG_THRESHOLD) return;
     press.dragging = true;
     const pt = stagePoint(e);
-    setDrag({ id: press.user.id, left: pt.left, top: pt.top, target: ringAt(pt.dist)?.role || null });
+    setDrag({ id: press.user.id, left: pt.left, top: pt.top, target: ringAt(pt.dist, rings)?.role || null });
   }
 
   function onPointerUp(e) {
@@ -72,9 +80,9 @@ export default function OrgRings({ users = [], orgName = '', onSelect, onAdd, on
       onSelect?.(press.user);
       return;
     }
-    const target = ringAt(stagePoint(e).dist);
+    const target = ringAt(stagePoint(e).dist, rings);
     setDrag(null);
-    if (target && target.role !== roleOf(press.user)) onMove(press.user, target.role);
+    if (target && target.role !== roleOf(press.user, flat)) onMove(press.user, target.role);
   }
 
   function onPointerCancel() {
@@ -84,18 +92,18 @@ export default function OrgRings({ users = [], orgName = '', onSelect, onAdd, on
 
   const groups = useMemo(() => {
     const byRole = { admin: [], manager: [], employee: [] };
-    users.forEach((u) => byRole[roleOf(u)].push(u));
+    users.forEach((u) => byRole[roleOf(u, flat)].push(u));
     Object.values(byRole).forEach((list) => list.sort((a, b) => (a.full_name || a.email || '').localeCompare(b.full_name || b.email || '')));
     return byRole;
-  }, [users]);
+  }, [users, flat]);
 
   const total = users.length;
   const centerLabel = (orgName || 'Your team').trim();
 
   return (
     <section className="tf-org" aria-label="People in your organisation">
-      <div ref={stageRef} className={`tf-org-stage${drag ? ' is-dragging' : ''}`} role="img" aria-label={`${total} people: ${groups.admin.length} admins, ${groups.manager.length} managers, ${groups.employee.length} employees`}>
-        {[...RINGS].reverse().map((ring) => (
+      <div ref={stageRef} className={`tf-org-stage${drag ? ' is-dragging' : ''}`} role="img" aria-label={`${total} people: ${rings.map((r) => `${groups[r.role].length} ${r.label.toLowerCase()}`).join(', ')}`}>
+        {[...rings].reverse().map((ring) => (
           <span
             key={ring.role}
             className={`tf-org-disc tone-${ring.tone}${groups[ring.role].length ? '' : ' is-empty'}${drag?.target === ring.role ? ' is-target' : ''}`}
@@ -103,7 +111,7 @@ export default function OrgRings({ users = [], orgName = '', onSelect, onAdd, on
             aria-hidden="true"
           />
         ))}
-        {RINGS.map((ring) => (
+        {rings.map((ring) => (
           <span key={`line-${ring.role}`} className="tf-org-ring" style={{ width: `${ring.radius * 2}%`, height: `${ring.radius * 2}%` }} aria-hidden="true" />
         ))}
 
@@ -113,7 +121,7 @@ export default function OrgRings({ users = [], orgName = '', onSelect, onAdd, on
           <span className="tf-org-center-label">{total === 1 ? 'person' : 'people'}</span>
         </div>
 
-        {RINGS.map((ring, ringIndex) => {
+        {rings.map((ring, ringIndex) => {
           const people = groups[ring.role];
           const fit = capacity(ring.radius);
           const overflow = people.length > fit ? people.length - (fit - 1) : 0;
@@ -159,7 +167,7 @@ export default function OrgRings({ users = [], orgName = '', onSelect, onAdd, on
         <h2 className="tf-org-title">{centerLabel}</h2>
         <p className="tf-org-sub">Everyone in the workspace, by role. Click a person to edit them{onMove ? ', or drag them to another circle to change their role' : ''}.</p>
         <ul className="tf-org-legend">
-          {RINGS.map((ring) => (
+          {rings.map((ring) => (
             <li key={ring.role} className={`tone-${ring.tone}`}>
               <span className="tf-org-legend-dot" aria-hidden="true" />
               <span className="tf-org-legend-text">
@@ -172,7 +180,7 @@ export default function OrgRings({ users = [], orgName = '', onSelect, onAdd, on
         </ul>
         {onAdd && (
           <button type="button" className="btn btn-primary btn-sm tf-org-add" onClick={onAdd}>
-            <Plus size={13} /> Add person
+            <Plus size={13} /> Add user
           </button>
         )}
       </div>

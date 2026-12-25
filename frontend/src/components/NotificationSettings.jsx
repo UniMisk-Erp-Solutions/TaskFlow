@@ -3,6 +3,7 @@ import { Bell, BellOff, Loader2 } from 'lucide-react';
 import api from '../api';
 import GoogleConnectCard from './GoogleConnectCard';
 import GithubConnectCard from './GithubConnectCard';
+import AiConnectionsCard from './AiConnectionsCard';
 import { urlBase64ToUint8Array } from '../lib/pushDevice';
 
 const rowStyle = {
@@ -127,18 +128,20 @@ export default function NotificationSettings() {
   }
 
   return (
-    <div style={{ maxWidth: 640, display: 'flex', flexDirection: 'column', gap: 32 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 32 }}>
       <section>
         <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 22, fontWeight: 600, marginBottom: 8 }}>
           Integrations
         </h2>
         <p style={{ fontSize: 14, color: 'var(--tf-muted)', marginBottom: 20, lineHeight: 1.5 }}>
-          Connect external accounts. Each user signs in for themselves — admin
+          Connect your other accounts and AI apps. Each person signs in for themselves, and an admin
           never sees the credentials.
         </p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <GoogleConnectCard variant="card" />
-          <GithubConnectCard />
+          {/* Each one folds behind a dropdown arrow, so the page opens as a short list. */}
+          <GoogleConnectCard variant="card" collapsible />
+          <GithubConnectCard collapsible />
+          <AiConnectionsCard collapsible />
         </div>
       </section>
 

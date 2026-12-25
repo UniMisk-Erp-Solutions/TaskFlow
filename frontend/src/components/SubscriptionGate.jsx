@@ -4,7 +4,7 @@ import { Lock } from 'lucide-react';
 import { useAuth } from '../AuthContext';
 import { useBilling } from '../BillingContext';
 
-const APP_PREFIXES = ['/admin', '/manager', '/dashboard', '/app'];
+const APP_PREFIXES = ['/admin', '/manager', '/dashboard', '/app', '/personal'];
 
 /**
  * Mandatory payment popup. It appears over the app screens when the SERVER says the workspace is locked (Pro trial over, nothing

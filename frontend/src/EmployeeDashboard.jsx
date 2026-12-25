@@ -1,6 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ChevronDown, ChevronRight, Plus, RefreshCw, Sparkles, ListChecks, Clock, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { ChevronDown, ChevronRight, Plus, RefreshCw, Sparkles, ListChecks, Clock, CheckCircle2, AlertTriangle, ClipboardCheck, UsersRound } from 'lucide-react';
+import OverviewHighlights from './components/OverviewHighlights';
+import MiniStat from './components/MiniStat';
+import TaskViewSwitch, { TASK_VIEW_PAGES, navItemFor } from './components/TaskViewSwitch';
+import FilterBar from './components/FilterBar';
 import api from './api';
 import { preloadGoogleScript } from './lib/googleCalendar';
 import { localYmd } from './lib/localDate';
@@ -23,46 +27,32 @@ import KanbanBoard from './components/KanbanBoard';
 import MeetingTable from './components/MeetingTable';
 import TimerAnalytics from './components/TimerAnalytics';
 import { useTaskTimers } from './useTaskTimers';
+import { useStickyHeader } from './useStickyHeader';
 import AiChat from './components/AiChat';
 import CalenderView from './components/CalenderView';
 import NotificationSettings from './components/NotificationSettings';
 import ProfilePage from './components/ProfilePage';
 import LeavePortal from './components/LeavePortal';
 import ChatPage from './components/ChatPage';
-import { AddUserPage, ApprovalsPage, AssignTaskPage, TeamsPage, useManagerTeams } from './components/ManagerPanels';
+import { ApprovalsPage, AssignTaskPage, TeamsPage, useManagerTeams } from './components/ManagerPanels';
+import { buildManagerDemo, isManagerDemo } from './components/managerDemoData';
 import { lazy, Suspense } from 'react';
 const WhiteboardPage = lazy(() => import('./components/WhiteboardPage'));
 // The Files page (uploads, previews, ZIP) is large: it loads the first time someone opens Files.
 const FileExplorer = lazy(() => import('./components/FileExplorer'));
 
-// `tone` only changes the look in the light theme (pastel tiles, one black tile).
-function Stat({ label, value, color, icon: Icon, tone = 'white' }) {
-  return (
-    <div className={`tf-stat tone-${tone}`} style={{ flex: 1, padding: '17px 18px', borderRight: '1px solid var(--tf-border)', minWidth: 100 }}>
-      <div
-        style={{
-          fontSize: 11,
-          fontWeight: 600,
-          color: 'var(--tf-muted)',
-          letterSpacing: '0.06em',
-          textTransform: 'uppercase',
-          marginBottom: 6,
-        }}
-      >
-        {Icon && <Icon className="tf-stat-icon" size={14} strokeWidth={2.2} aria-hidden="true" />}
-        {label}
-      </div>
-      <div style={{ fontSize: 28, fontWeight: 600, color: color || 'var(--tf-text)', letterSpacing: '-0.02em', fontFamily: 'var(--font-display)' }}>{value}</div>
-    </div>
-  );
-}
+// Header titles use the sidebar's words. The task views (List, Board, Calendar) share the greeting title of Tasks.
+const PAGE_TITLES = {
+  timer: 'Timer', meetings: 'Meetings', projects: 'Projects', chat: 'Chat', files: 'Files', whiteboard: 'Whiteboard', leave: 'Leave',
+  profile: 'Profile', reviews: 'Approvals', assign: 'Team Tasks', team: 'Teams', notifications: 'Settings',
+};
 
 // Pages whose header shows the "N overdue" count.
 const OVERDUE_PAGES = ['tasks', 'kanban', 'calender'];
 
-function Group({ label, tasks, onUpdateStatus, onSubmitTask, accent, onOpenTaskDetail }) {
-  // Closed to begin with: the person opens the group they want to see.
-  const [open, setOpen] = useState(false);
+function Group({ label, tasks, onUpdateStatus, onSubmitTask, accent, onOpenTaskDetail, defaultOpen = false }) {
+  // Closed to begin with (the person opens the group they want to see), except a group that needs their action.
+  const [open, setOpen] = useState(defaultOpen);
   if (!tasks.length) return null;
   const sectionKey = label.toLowerCase().replace(/\s+/g, '-');
   return (
@@ -123,17 +113,22 @@ export default function EmployeeDashboard({ role = 'employee' }) {
   const { profile } = useAuth();
   useAppTheme();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  const addingUser = new URLSearchParams(search).has('new');
   const selfAssigneePreset = profile?.id ? [profile.id] : [];
-  const { tasks: allTasks, loading, refetch, updateStatus, moveTaskBoard, createTask, updateTask, submitTask, approveTask, requestTaskChanges, getTaskHistory } = useTasks();
+  const { tasks: loadedTasks, loading, refetch, updateStatus, moveTaskBoard, createTask, updateTask, submitTask, approveTask, requestTaskChanges, getTaskHistory } = useTasks();
   const { meetings, refetch: refetchMeetings, createMeeting, updateMeeting, updateStatus: updateMeetingStatus, submitMeeting, approveMeeting, requestMeetingChanges, getMeetingHistory } = useMeetings();
   const { projects, refetch: refetchProjects, createProject, getProgress, loading: projectsLoading } = useProjects();
+  // Demo: a manager also gets a 50-person sample team with its tasks (see managerDemoData.js).
+  const managerDemo = useMemo(() => (isManager && isManagerDemo() ? buildManagerDemo() : null), [isManager]);
+  const allTasks = useMemo(() => (managerDemo ? [...loadedTasks, ...managerDemo.tasks] : loadedTasks), [loadedTasks, managerDemo]);
   // A manager's task list also contains their teams' tasks (for approvals); everything personal shows only their own.
   const tasks = useMemo(
     () => (isManager ? allTasks.filter((t) => t.assignee_id === profile?.id || (t.assignee_ids || []).includes(profile?.id)) : allTasks),
     [allTasks, isManager, profile?.id],
   );
   const taskTimers = useTaskTimers();
+  const subnavClass = useStickyHeader(); // the top bar stays pinned; on phones it slides away while scrolling down
   const refreshTimers = taskTimers.refetch;
   const [refreshKey, setRefreshKey] = useState(0); // bumping it remounts the open tab so every tab reloads its own data
   const [refreshing, setRefreshing] = useState(false);
@@ -149,12 +144,15 @@ export default function EmployeeDashboard({ role = 'employee' }) {
   }
   const [showAI, setShowAI] = useState(false);
   const routeSegment = pathname.split('/').filter(Boolean).at(-1);
-  const page = routeSegment === 'calendar' ? 'calender' : routeSegment;
-  const managerPages = ['reviews', 'assign', 'team', 'people'];
+  const page = routeSegment === 'calendar' ? 'calender' : routeSegment === 'settings' ? 'notifications' : routeSegment;
+  const managerPages = ['reviews', 'assign', 'team'];
   const isManagerPage = isManager && managerPages.includes(page);
   const validPages = ['tasks', 'meetings', 'kanban', 'timer', 'calender', 'projects', 'chat', 'files', 'whiteboard', 'leave', 'notifications', 'profile', ...(isManager ? managerPages : [])];
   const managerData = useManagerTeams(isManager);
   const [filters, setFilters] = useState({ search: '', type: '', assignee_id: '' });
+  // Meetings list filters (same bar as the admin's Meetings page).
+  const MEETING_FILTERS = { search: '', status: '', priority: '', type: '', assignee_id: '' };
+  const [meetingFilters, setMeetingFilters] = useState(MEETING_FILTERS);
   const [detailTask, setDetailTask] = useState(null);
   const [detailEdit, setDetailEdit] = useState(false); // managers: open the task window straight in edit mode
   const editTask = (t) => { setDetailEdit(true); setDetailTask(t); };
@@ -171,9 +169,12 @@ export default function EmployeeDashboard({ role = 'employee' }) {
     if (!profile?.id) return;
     api
       .get('/auth/profiles')
-      .then(({ data }) => setAllProfiles(data || []))
+      .then(({ data }) => setAllProfiles([...(data || []), ...(isManager && isManagerDemo() ? buildManagerDemo().people : [])]))
       .catch(() => setAllProfiles([]));
-  }, [profile?.id]);
+  }, [profile?.id, isManager]);
+
+  // Each person's stick-figure avatar design, as stored on their profile.
+  const designById = useMemo(() => Object.fromEntries((allProfiles || []).map((p) => [p.id, p.stick_figure])), [allProfiles]);
 
   const profileById = useMemo(() => {
     const m = {};
@@ -185,11 +186,13 @@ export default function EmployeeDashboard({ role = 'employee' }) {
   }, [allProfiles, profile]);
 
   useEffect(() => {
-    if (!validPages.includes(page)) navigate(`${basePath}/tasks`, { replace: true });
+    // Add User was folded into Teams: old links open Teams with the new-user form.
+    if (isManager && page === 'people') navigate(`${basePath}/team?new`, { replace: true });
+    else if (!validPages.includes(page)) navigate(`${basePath}/tasks`, { replace: true });
   }, [page, navigate]);
 
   function navigateToPage(nextPage) {
-    const segment = nextPage === 'calender' ? 'calendar' : nextPage;
+    const segment = nextPage === 'calender' ? 'calendar' : nextPage === 'notifications' ? 'settings' : nextPage;
     navigate(`${basePath}/${segment}`);
   }
 
@@ -213,13 +216,34 @@ export default function EmployeeDashboard({ role = 'employee' }) {
 
   const today = localYmd();
 
-  const groups = useMemo(() => ({
-    overdue: tasks.filter((t) => t.due_date && t.due_date < today && t.status !== 'completed'),
-    blocked: tasks.filter((t) => t.status === 'blocked'),
-    inProgress: tasks.filter((t) => t.status === 'in_progress' || t.status === 'rejected'),
-    pending: tasks.filter((t) => t.status === 'pending' && !(t.due_date && t.due_date < today)),
-    completed: tasks.filter((t) => t.status === 'completed'),
-  }), [tasks, today]);
+  // Every task sits in exactly one group. Work handed in for review is not "overdue": the next move is the reviewer's.
+  const groups = useMemo(() => {
+    const late = (t) => !!t.due_date && t.due_date < today;
+    const sentBack = (t) => t.status === 'rejected' || t.status === 'changes_requested';
+    return {
+      overdue: tasks.filter((t) => late(t) && t.status !== 'completed' && t.status !== 'submitted'),
+      sentBack: tasks.filter((t) => sentBack(t) && !late(t)),
+      blocked: tasks.filter((t) => t.status === 'blocked' && !late(t)),
+      inProgress: tasks.filter((t) => t.status === 'in_progress' && !late(t)),
+      pending: tasks.filter((t) => t.status === 'pending' && !late(t)),
+      review: tasks.filter((t) => t.status === 'submitted'),
+      completed: tasks.filter((t) => t.status === 'completed'),
+    };
+  }, [tasks, today]);
+
+  const shownMeetings = useMemo(() => {
+    const q = meetingFilters.search.trim().toLowerCase();
+    return meetings.filter((m) => {
+      if (q && !`${m.title || ''} ${m.description || ''} ${m.project_name || ''}`.toLowerCase().includes(q)) return false;
+      if (meetingFilters.status && m.status !== meetingFilters.status) return false;
+      if (meetingFilters.priority && m.priority !== meetingFilters.priority) return false;
+      if (meetingFilters.assignee_id && !(m.assignee_ids || []).includes(meetingFilters.assignee_id) && m.assignee_id !== meetingFilters.assignee_id) return false;
+      return true;
+    });
+  }, [meetings, meetingFilters]);
+
+  // Submissions from this manager's teams that wait on them (the same rule as the Approvals page).
+  const waitingForMe = isManager ? allTasks.filter((t) => t.status === 'submitted' && t.review_stage === 'manager').length : 0;
 
   const stats = {
     total: tasks.length,
@@ -228,79 +252,92 @@ export default function EmployeeDashboard({ role = 'employee' }) {
     overdue: groups.overdue.length,
   };
 
+  const isTaskView = TASK_VIEW_PAGES.includes(page);
+  const pageTitle = isTaskView
+    ? `${greeting()}, ${profile?.full_name?.split(' ')[0] || 'there'}`
+    : PAGE_TITLES[page] || 'Notifications';
+  const showActionRow = !['profile', 'chat', 'files', 'whiteboard', 'leave', 'notifications'].includes(page) && !isManagerPage;
+
   return (
-    <div className="tf-app-shell" style={{ minHeight: '100vh', display: 'flex' }}>
-      <Sidebar active={page} onNav={navigateToPage} role={role} />
-      <main style={{ flex: 1, minWidth: 0 }}>
-      <div className="employee-dashboard-content" style={{ width: '100%', minWidth: 0, padding: '24px' }}>
-        <div className="employee-page-heading" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24 }}>
+    <div className="tf-app-shell" style={{ minHeight: 'calc(100vh / var(--tf-zoom, 1))', display: 'flex' }}>
+      <Sidebar active={navItemFor(page)} onNav={navigateToPage} role={role} reviewCount={waitingForMe} />
+      <main style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+        {/* The same top bar as the admin dashboard: title (with the date on My Tasks) on the left, round actions on the right. */}
+        <div className={subnavClass}>
           <div>
-            <h1 style={{ fontSize: 28, fontWeight: 600, color: 'var(--tf-text)', letterSpacing: '-0.02em', fontFamily: 'var(--font-display)' }}>
-              {page === 'tasks' ? (
-                <span className="employee-greeting-lines">
-                  <span>{greeting()},</span>{' '}
-                  <span>{profile?.full_name?.split(' ')[0] || 'there'}</span>
-                </span>
-              ) : page === 'kanban' ? 'Kanban Board' : page === 'timer' ? 'Timer Analytics' : page === 'calender' ? 'Calendar' : page === 'meetings' ? 'Meetings' : page === 'projects' ? 'Projects' : page === 'chat' ? 'Chat' : page === 'files' ? 'Files' : page === 'whiteboard' ? 'Whiteboard' : page === 'leave' ? 'Leave Portal' : page === 'profile' ? 'Profile' : page === 'reviews' ? 'Approvals' : page === 'assign' ? 'Team Tasks' : page === 'team' ? 'Teams' : page === 'people' ? 'Add User' : 'Notifications'}
-            </h1>
-            <div style={{ fontSize: 15, color: 'var(--tf-muted)', marginTop: 4 }}>
-              {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
-              {/* The overdue count is only useful where tasks are worked on: Tasks, Kanban Board and Calendar. */}
-              {OVERDUE_PAGES.includes(page) && stats.overdue > 0 && <span style={{ color: 'var(--status-danger)', marginLeft: 10 }}>{stats.overdue} overdue</span>}
-            </div>
+            <h1 className="tf-subnav-title">{pageTitle}</h1>
+            {isTaskView && (
+              <span className="tf-subnav-date">{new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</span>
+            )}
+            {/* The overdue count is only useful where tasks are worked on: the List, Board and Calendar views of Tasks. */}
+            {OVERDUE_PAGES.includes(page) && stats.overdue > 0 && <span className="tf-head-overdue">{stats.overdue} overdue</span>}
           </div>
-          <div className="employee-header-actions">
+          <div className="tf-subnav-actions" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            {/* Hidden where the same count already shows: Approvals itself, and the Needs your approval tile on the task list. */}
+            {isManager && waitingForMe > 0 && page !== 'reviews' && page !== 'tasks' && (
+              <button
+                type="button"
+                className="tf-review-pill"
+                onClick={() => navigateToPage('reviews')}
+                title={`${waitingForMe} submission${waitingForMe === 1 ? '' : 's'} waiting for your approval`}
+              >
+                <span aria-hidden="true" />
+                Review · {waitingForMe}
+              </button>
+            )}
             <ThemeToggle />
             <button type="button" className="btn btn-ghost btn-sm btn-icon tf-header-ai-button" onClick={() => setShowAI(true)} aria-label="Open AI Assistant" title="AI Assistant">
               <Sparkles size={20} strokeWidth={2.2} />
             </button>
             <button type="button" className={`btn btn-ghost btn-sm btn-icon${refreshing ? ' tf-refresh-spin' : ''}`} onClick={refreshAll} disabled={refreshing} aria-label="Refresh" title="Refresh this page">
-              <RefreshCw size={20} strokeWidth={2} />
+              <RefreshCw size={18} strokeWidth={2} />
             </button>
           </div>
         </div>
 
-        {page !== 'profile' && page !== 'chat' && page !== 'files' && page !== 'whiteboard' && page !== 'kanban' && page !== 'leave' && !isManagerPage && <div className="tf-dashboard-actions" style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end' }}>
-          <span style={{ display: page === 'notifications' ? 'none' : 'flex', gap: 8 }}>
+        {/* Action buttons in their own row below the bar, as on the admin dashboard. */}
+        {showActionRow && (
+          <div className="tf-dashboard-actions tf-admin-actions">
+            {isTaskView && <TaskViewSwitch page={page} onChange={navigateToPage} />}
+            {isManager && page !== 'meetings' ? (
+              <button className="btn btn-ghost btn-sm" type="button" onClick={() => launchTaskForm({ assign: true })} disabled={!managerData.memberIds.length} title="Give a task to someone in your teams">
+                <UsersRound size={13} /> <span className="tf-btn-label">Assign to team</span>
+              </button>
+            ) : !isTaskView && <span className="tf-actions-spacer" aria-hidden="true" />}
             {page !== 'meetings' && (
               <button className="btn btn-primary btn-sm" type="button" style={{ fontWeight: 700 }} onClick={() => launchTaskForm()}>
-              <Plus size={14} strokeWidth={3} /> Task
-            </button>
+                <Plus size={13} strokeWidth={3} /> New Task
+              </button>
             )}
-            {page !== 'tasks' && (
+            {page !== 'tasks' && page !== 'kanban' && (
               <button className="btn btn-primary btn-sm" type="button" style={{ fontWeight: 700 }} onClick={() => launchMeetingForm()}>
-              <Plus size={14} strokeWidth={3} /> Meeting
-            </button>
+                <Plus size={13} strokeWidth={3} /> New Meeting
+              </button>
             )}
-          </span>
-        </div>}
+          </div>
+        )}
 
-        {page === 'team' && <TeamsPage data={managerData} />}
-        {page === 'people' && <AddUserPage data={managerData} />}
-        {page === 'reviews' && <ApprovalsPage tasks={allTasks} profileById={profileById} onOpen={setDetailTask} onEdit={editTask} currentUserId={profile?.id} />}
-        {page === 'assign' && <AssignTaskPage tasks={allTasks} memberIds={managerData.memberIds} profileById={profileById} currentUserId={profile?.id} onOpen={setDetailTask} onEdit={editTask} onNewTask={() => launchTaskForm({ assign: true })} />}
+      <div className="employee-dashboard-content" style={{ width: '100%', minWidth: 0, padding: '24px' }}>
+
+        {page === 'team' && <TeamsPage key={addingUser ? 'adding' : 'teams'} data={managerData} tasks={allTasks} startAdding={addingUser} />}
+        {page === 'reviews' && <ApprovalsPage tasks={allTasks} profileById={profileById} onOpen={setDetailTask} currentUserId={profile?.id} memberIds={managerData.memberIds} approveTask={approveTask} requestTaskChanges={requestTaskChanges} />}
+        {page === 'assign' && <AssignTaskPage tasks={allTasks} memberIds={managerData.memberIds} profileById={profileById} designById={designById} currentUserId={profile?.id} onOpen={setDetailTask} onEdit={editTask} onNewTask={() => launchTaskForm({ assign: true })} />}
         {page === 'profile' && <ProfilePage key={refreshKey} />}
         {page === 'leave' && <LeavePortal key={refreshKey} canSummary={isManager} />}
         {page === 'chat' && <ChatPage key={refreshKey} />}
         {page === 'files' && <Suspense fallback={<div className="spinner" style={{ width: 22, height: 22 }} />}><FileExplorer key={refreshKey} /></Suspense>}
         {page === 'whiteboard' && <Suspense fallback={<div className="spinner" style={{ width: 22, height: 22 }} />}><WhiteboardPage key={refreshKey} /></Suspense>}
 
-        {page !== 'notifications' && page !== 'timer' && page !== 'profile' && page !== 'chat' && page !== 'files' && page !== 'whiteboard' && page !== 'leave' && !isManagerPage && page !== 'meetings' && (
-        <div className="tf-stat-row" style={{ border: '1px solid var(--tf-border)', borderRadius: 18, display: 'flex', background: 'var(--tf-panel)', marginBottom: 28, overflow: 'hidden', boxShadow: 'none' }}>
-          <Stat label="Total" value={stats.total} icon={ListChecks} tone="ink" />
-          <Stat label="Pending" value={stats.pending} color="var(--status-warning)" icon={Clock} tone="yellow" />
-          <Stat label="Completed" value={stats.completed} color="var(--status-success)" icon={CheckCircle2} tone="lime" />
-          <Stat label="Overdue" value={stats.overdue} color={stats.overdue > 0 ? 'var(--status-danger)' : 'var(--tf-text)'} icon={AlertTriangle} tone="rose" />
+        {page === 'tasks' && (
+        <div className="tf-stat-grid employee-stat-grid">
+          {isManager && <MiniStat label="Needs your approval" value={waitingForMe} icon={ClipboardCheck} tone="ink" onClick={() => navigateToPage('reviews')} />}
+          <MiniStat label="My tasks" value={stats.total} icon={ListChecks} tone={isManager ? 'white' : 'ink'} />
+          <MiniStat label="Pending" value={stats.pending} icon={Clock} tone="lavender" />
+          <MiniStat label="Completed" value={stats.completed} icon={CheckCircle2} tone="lime" />
+          <MiniStat label="Overdue" value={stats.overdue} icon={AlertTriangle} tone="rose" />
         </div>
         )}
 
-        {page !== 'notifications' && page !== 'timer' && page !== 'profile' && page !== 'chat' && page !== 'files' && page !== 'whiteboard' && page !== 'leave' && !isManagerPage && page !== 'meetings' && stats.overdue > 0 && (
-          <div className="employee-overdue-banner" style={{ background: 'rgb(73 40 41 / 29%)', border: '1px solid rgb(185 22 27)', borderRadius: 5, padding: '12px 16px', marginBottom: 22 }}>
-            <span style={{ fontSize: 18, fontWeight: 700, color: 'rgb(175 43 48)', lineHeight: 1.5 }}>
-              {stats.overdue} task{stats.overdue !== 1 ? 's are' : ' is'} overdue.
-            </span>
-          </div>
-        )}
 
         {page === 'notifications' && (
           <div
@@ -309,8 +346,6 @@ export default function EmployeeDashboard({ role = 'employee' }) {
               borderRadius: 18,
               background: 'var(--tf-panel)',
               padding: '24px 28px',
-              maxWidth: 720,
-              margin: '0 auto',
             }}
           >
             <NotificationSettings key={refreshKey} />
@@ -319,10 +354,6 @@ export default function EmployeeDashboard({ role = 'employee' }) {
 
         {page === 'kanban' && (
           <KanbanBoard
-            actions={<div className="kanban-task-actions">
-              <button className="btn btn-primary btn-sm" type="button" style={{ fontWeight: 700 }} onClick={() => launchTaskForm()}><Plus size={14} strokeWidth={3} /> Task</button>
-              <button className="btn btn-primary btn-sm" type="button" style={{ fontWeight: 700 }} onClick={() => launchMeetingForm()}><Plus size={14} strokeWidth={3} /> Meeting</button>
-            </div>}
             tasks={tasks}
             projects={projects}
             assignees={allProfiles}
@@ -340,7 +371,7 @@ export default function EmployeeDashboard({ role = 'employee' }) {
         )}
 
         {page === 'timer' && (
-          <TimerAnalytics tasks={tasks} sessions={taskTimers.sessions} people={taskTimers.people} directoryProfiles={allProfiles} profile={profile} isAdmin={false} loading={taskTimers.loading} error={taskTimers.error} />
+          <TimerAnalytics tasks={tasks} sessions={taskTimers.sessions} people={taskTimers.people} directoryProfiles={allProfiles} profile={profile} isAdmin={false} isManager={isManager} teamIds={isManager ? managerData.memberIds : undefined} loading={taskTimers.loading} error={taskTimers.error} />
         )}
 
         {page === 'tasks'
@@ -355,27 +386,47 @@ export default function EmployeeDashboard({ role = 'employee' }) {
             </div>
           ) : (
             <div>
+              <OverviewHighlights tasks={tasks} meetings={meetings} projects={projects} onOpenTask={setDetailTask} onNavigate={navigateToPage} />
+              <h2 className="employee-groups-title">Your tasks</h2>
               <Group label="Overdue" tasks={groups.overdue} onUpdateStatus={updateStatus} onSubmitTask={submitTask} accent="var(--status-danger)" onOpenTaskDetail={setDetailTask} />
+              <Group label="Sent back" defaultOpen tasks={groups.sentBack} onUpdateStatus={updateStatus} onSubmitTask={submitTask} accent="var(--status-danger)" onOpenTaskDetail={setDetailTask} />
               <Group label="Blocked" tasks={groups.blocked} onUpdateStatus={updateStatus} onSubmitTask={submitTask} accent="var(--status-danger)" onOpenTaskDetail={setDetailTask} />
               <Group label="In Progress" tasks={groups.inProgress} onUpdateStatus={updateStatus} onSubmitTask={submitTask} accent="var(--color-primary)" onOpenTaskDetail={setDetailTask} />
               <Group label="Pending" tasks={groups.pending} onUpdateStatus={updateStatus} onSubmitTask={submitTask} accent="var(--status-warning)" onOpenTaskDetail={setDetailTask} />
+              <Group label="Waiting for review" tasks={groups.review} onUpdateStatus={updateStatus} onSubmitTask={submitTask} accent="var(--status-warning)" onOpenTaskDetail={setDetailTask} />
               <Group label="Completed" tasks={groups.completed} onUpdateStatus={updateStatus} onSubmitTask={submitTask} accent="var(--status-success)" onOpenTaskDetail={setDetailTask} />
             </div>
           ))}
 
         {page === 'meetings' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div style={{ border: '1px solid var(--tf-border)', borderRadius: 18, overflow: 'hidden', background: 'var(--tf-panel)' }}>
-            <div style={{ padding: '13px 16px', borderBottom: '1px solid var(--tf-border)', fontSize: 12, fontWeight: 600, color: 'var(--tf-muted)', letterSpacing: '0.3px', textTransform: 'uppercase' }}>
-              {meetings.length} Meeting{meetings.length !== 1 ? 's' : ''}
+            <div style={{ padding: '12px 16px' }}>
+              <FilterBar
+                filters={meetingFilters}
+                onChange={setMeetingFilters}
+                onClear={() => setMeetingFilters(MEETING_FILTERS)}
+                includeAssignee={allProfiles.length > 1}
+                assignees={allProfiles}
+                searchPlaceholder="Search meetings"
+              />
+            </div>
+          </div>
+          <div style={{ border: '1px solid var(--tf-border)', borderRadius: 18, overflow: 'hidden', background: 'var(--tf-panel)' }}>
+            <div style={{ padding: '13px 16px', borderBottom: '1px solid var(--tf-border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--tf-muted)', letterSpacing: '0.3px', textTransform: 'uppercase' }}>
+                {shownMeetings.length} Meeting{shownMeetings.length !== 1 ? 's' : ''}
+              </span>
             </div>
             <MeetingTable
-              meetings={meetings}
+              meetings={shownMeetings}
               onUpdateStatus={updateMeetingStatus}
               canDelete={false}
               isAdmin={false}
               profileById={profileById}
               onOpenMeeting={setDetailMeeting}
             />
+          </div>
           </div>
         )}
 

@@ -318,7 +318,7 @@ export default function MeetingDetailModal({
 
   return (
     <div className="overlay" role="presentation">
-      <div className="modal" style={{ maxWidth: 560, width: '100%', maxHeight: '90vh', overflowY: 'auto' }} role="dialog" aria-modal="true">
+      <div className="modal" style={{ maxWidth: 560, width: '100%', maxHeight: 'calc(90vh / var(--tf-zoom, 1))', overflowY: 'auto' }} role="dialog" aria-modal="true">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
           <h2 style={{ margin: 0, fontSize: 16 }}>{editMode ? 'Edit meeting' : 'Meeting'}</h2>
           <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>

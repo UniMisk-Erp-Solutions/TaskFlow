@@ -11,6 +11,11 @@ import AttachmentsSection from './AttachmentsSection';
 import TaskGithubSection from './TaskGithubSection';
 import { formatDate, formatDateTime } from '../lib/dateFormat';
 
+/** The server's copy of the task, or the one we were opened with when the answer isn't that task (e.g. an empty reply). */
+function pickRecord(data, task) {
+  return data && !Array.isArray(data) && typeof data === 'object' && data.id === task?.id ? data : task;
+}
+
 function assigneeNames(task, profileById) {
   const ids = task.assignee_ids?.length
     ? task.assignee_ids
@@ -103,6 +108,7 @@ export default function TaskDetailModal({
   const historyFnRef = useRef(getTaskHistory);
   historyFnRef.current = getTaskHistory;
   const editModeRef = useRef(false);
+  const pressedOutside = useRef(false); // a click only closes when it both starts and ends outside the pop-up
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -165,8 +171,9 @@ export default function TaskDetailModal({
       .get(`/tasks/${task.id}`)
       .then(({ data }) => {
         if (cancelled) return;
-        setRecord(data);
-        hydrateDraft(data);
+        const next = pickRecord(data, task);
+        setRecord(next);
+        hydrateDraft(next);
       })
       .catch(() => {
         if (cancelled) return;
@@ -208,14 +215,23 @@ export default function TaskDetailModal({
 
   useEffect(() => { editModeRef.current = editMode; }, [editMode]);
 
+  // Esc closes the task, like the other dialogs. A menu or picker open inside it handles Esc first (defaultPrevented).
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (event) => { if (event.key === 'Escape' && !event.defaultPrevented) onClose?.(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   // Quietly refresh the record (e.g. after a subtask was added elsewhere) without touching edit mode.
   useEffect(() => {
     if (!open || !task?.id || refreshSignal === undefined) return undefined;
     let cancelled = false;
     api.get(`/tasks/${task.id}`).then(({ data }) => {
       if (cancelled) return;
-      setRecord(data);
-      if (!editModeRef.current) hydrateDraft(data);
+      const next = pickRecord(data, task);
+      setRecord(next);
+      if (!editModeRef.current) hydrateDraft(next);
     }).catch(() => {});
     return () => { cancelled = true; };
   }, [open, task?.id, refreshSignal, hydrateDraft]);
@@ -244,8 +260,9 @@ export default function TaskDetailModal({
   async function refetchRecord() {
     try {
       const { data } = await api.get(`/tasks/${task.id}`);
-      setRecord(data);
-      if (!editModeRef.current) hydrateDraft(data);
+      const next = pickRecord(data, task);
+      setRecord(next);
+      if (!editModeRef.current) hydrateDraft(next);
     } catch {
       /* keep existing */
     }
@@ -390,8 +407,19 @@ export default function TaskDetailModal({
   const subtasks = record?.subtasks || [];
 
   return (
-    <div className="overlay" role="presentation">
-      <div className="modal" style={{ maxWidth: 560, width: '100%', maxHeight: '90vh', overflowY: 'auto' }} role="dialog" aria-modal="true">
+    <div
+      className="overlay"
+      role="presentation"
+      // Clicking outside the task closes it, unless you're in the middle of editing (so unsaved changes aren't lost).
+      // Selecting text inside and letting go outside doesn't count as a click outside.
+      onMouseDown={(e) => { pressedOutside.current = e.target === e.currentTarget; }}
+      onClick={(e) => {
+        const outside = pressedOutside.current && e.target === e.currentTarget;
+        pressedOutside.current = false;
+        if (outside && !editModeRef.current) onClose?.();
+      }}
+    >
+      <div className="modal" style={{ maxWidth: 560, width: '100%', maxHeight: 'calc(90vh / var(--tf-zoom, 1))', overflowY: 'auto' }} role="dialog" aria-modal="true">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
           <h2 style={{ margin: 0, fontSize: 16 }}>{editMode ? 'Edit task' : 'Task'}</h2>
           <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>

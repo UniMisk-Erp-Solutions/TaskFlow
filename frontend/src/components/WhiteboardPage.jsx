@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { uiZoom } from '../uiZoom';
 import { Excalidraw, reconcileElements, CaptureUpdateAction, getCommonBounds } from '@excalidraw/excalidraw';
 import '@excalidraw/excalidraw/index.css';
 import { Globe, Plus, X, Menu, ZoomIn, ZoomOut, Lock, RefreshCw, Sparkles, Check, Loader2, AlertTriangle, PenLine, Save } from 'lucide-react';
@@ -305,7 +306,7 @@ function Board({ boardId, demo = false, tabs = null, onDemo, onExitDemo }) {
       const el = stageRef.current;
       if (!el) return;
       const top = el.getBoundingClientRect().top + window.scrollY;
-      setStageHeight(Math.max(420, Math.round(window.innerHeight - top - 16)));
+      setStageHeight(Math.max(420, Math.round((window.innerHeight - top) / uiZoom() - 16)));
     };
     fit();
     const late = window.setTimeout(fit, 300); // after fonts and the header settle
@@ -382,6 +383,7 @@ function Board({ boardId, demo = false, tabs = null, onDemo, onExitDemo }) {
         </div>
       </div>
       <div ref={canvasRef} className="tf-whiteboard-canvas tf-wb-canvas">
+        <div className="tf-wb-unzoom">
         <Excalidraw
           excalidrawAPI={onApi}
           initialData={initialData}
@@ -393,6 +395,7 @@ function Board({ boardId, demo = false, tabs = null, onDemo, onExitDemo }) {
           name={board.name}
           UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false } }}
         />
+        </div>
         <ScrollBars bars={bars} visible={barsVisible} onDrag={dragBar} onHover={keepBars} />
         <div className="tf-whiteboard-zoom-controls" aria-label="Canvas zoom controls">
           <button type="button" onClick={() => changeZoom(-0.1)} aria-label="Zoom out" title="Zoom out"><ZoomOut size={18} /></button>

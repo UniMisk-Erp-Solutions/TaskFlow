@@ -245,7 +245,7 @@ export default function AiChat({ onClose }) {
         top: 0,
         right: 0,
         bottom: 0,
-        width: 'min(400px, 100vw)',
+        width: 'min(400px, calc(100vw / var(--tf-zoom, 1)))',
         background: 'var(--tf-panel)',
         borderLeft: '1px solid var(--tf-border)',
         display: 'flex',
@@ -330,8 +330,8 @@ export default function AiChat({ onClose }) {
           <div className="tf-ai-task-workflow" style={{ margin: '0 0 12px 42px', padding: 14, border: '1px solid var(--tf-border)', borderRadius: 14, background: 'var(--tf-panel)', color: 'var(--tf-text)' }}>
             <div style={{ fontSize: 14, fontWeight: 650, marginBottom: 8 }}>Assign tasks from your image</div>
             <div style={{ fontSize: 12, color: 'var(--tf-muted)', marginBottom: 8 }}>Task {taskWorkflow.current} of {taskWorkflow.total}: <strong style={{ color: 'var(--tf-text)' }}>{currentWorkflowTask.title}</strong></div>
-            {currentWorkflowTask.issue === 'ambiguous' && <div style={{ color: 'var(--tf-danger, #b42318)', fontSize: 12, marginBottom: 8 }}>The name in the photo matches more than one teammate. Choose the correct person below.</div>}
-            {currentWorkflowTask.issue === 'unregistered' && <div style={{ color: 'var(--tf-danger, #b42318)', fontSize: 12, marginBottom: 8 }}>The name in the photo isn’t in your Task Flow user list. Choose a registered teammate.</div>}
+            {currentWorkflowTask.issue === 'ambiguous' && <div style={{ color: 'var(--status-danger, #ef4444)', fontSize: 12, marginBottom: 8 }}>The name in the photo matches more than one teammate. Choose the correct person below.</div>}
+            {currentWorkflowTask.issue === 'unregistered' && <div style={{ color: 'var(--status-danger, #ef4444)', fontSize: 12, marginBottom: 8 }}>The name in the photo isn’t in your Task Flow user list. Choose a registered teammate.</div>}
             <form onSubmit={submitAssignment} style={{ display: 'grid', gap: 10 }}>
               {currentWorkflowTask.needs_assignee ? (
                 <label style={{ display: 'grid', gap: 5, fontSize: 12, color: 'var(--tf-muted)' }}>

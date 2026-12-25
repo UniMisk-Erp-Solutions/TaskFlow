@@ -16,7 +16,7 @@ export function isWhiteboardDemo() {
 }
 
 const INK = '#1e1e1e';
-const NOTE = { lime: '#e4f56c', lavender: '#d7cefb', sky: '#cfe2f3', mint: '#d5eee1', yellow: '#f6eba0', rose: '#f9dbe4' };
+const NOTE = { lime: '#e4f56c', lavender: '#d7cefb', sky: '#cfe2f3', mint: '#d5eee1', yellow: '#f6eba0' };
 
 const title = (x, y, text, fontSize = 32) => ({ type: 'text', x, y, text, fontSize, strokeColor: INK });
 const note = (id, x, y, text, color, w = 200, h = 110) => ({
@@ -48,7 +48,7 @@ function sprintFlow() {
     box('sf-build', 520, 0, 'Build', NOTE.sky),
     box('sf-review', 780, -20, 'Review?', NOTE.yellow, 160, 120, 'diamond'),
     box('sf-ship', 1020, 0, 'Ship 🚀', NOTE.mint),
-    box('sf-fix', 770, 200, 'Fix issues', NOTE.rose),
+    box('sf-fix', 770, 200, 'Fix issues', NOTE.yellow),
     link('sf-idea', 'sf-design', 180, 40, 80),
     link('sf-design', 'sf-build', 440, 40, 80),
     link('sf-build', 'sf-review', 700, 40, 80),
@@ -72,13 +72,13 @@ function wireframe() {
     { type: 'rectangle', x: px + 20, y: py + 492, width: 260, height: 44, backgroundColor: '#111114', fillStyle: 'solid', strokeColor: 'transparent', roundness: { type: 3 }, label: { text: '+ New task', fontSize: 16, strokeColor: '#ffffff' } },
     note('wf-n1', px + 360, py + 90, 'Make this card tappable → opens the task list', NOTE.yellow, 230, 120),
     { type: 'arrow', x: px + 360, y: py + 150, width: -70, height: 0, strokeColor: '#74747d', strokeWidth: 2, strokeStyle: 'dashed' },
-    note('wf-n2', px + 360, py + 470, 'Primary action always visible at the bottom', NOTE.rose, 230, 110),
+    note('wf-n2', px + 360, py + 470, 'Primary action always visible at the bottom', NOTE.lavender, 230, 110),
     { type: 'arrow', x: px + 360, y: py + 515, width: -70, height: 0, strokeColor: '#74747d', strokeWidth: 2, strokeStyle: 'dashed' },
   ];
 }
 
 function retro() {
-  const cols = [['Went well 🎉', NOTE.mint, ['Shipped the light theme on time', 'Great pairing on billing', 'Fewer bugs reported']], ['To improve', NOTE.rose, ['Standups run long', 'Reviews wait 2+ days']], ['Actions', NOTE.sky, ['15-min timebox for standup', 'Review rota on Mondays']]];
+  const cols = [['Went well 🎉', NOTE.mint, ['Shipped the light theme on time', 'Great pairing on billing', 'Fewer bugs reported']], ['To improve', NOTE.yellow, ['Standups run long', 'Reviews wait 2+ days']], ['Actions', NOTE.sky, ['15-min timebox for standup', 'Review rota on Mondays']]];
   const out = [title(0, -100, 'Sprint 24 retro')];
   cols.forEach(([name, color, items], c) => {
     const x = c * 280;

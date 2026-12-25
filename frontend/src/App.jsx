@@ -15,6 +15,7 @@ const AdminDashboard = lazy(() => import('./AdminDashboard'));
 const EmployeeDashboard = lazy(() => import('./EmployeeDashboard'));
 const Onboarding = lazy(() => import('./Onboarding'));
 const PendingApproval = lazy(() => import('./PendingApproval'));
+const PersonalDashboard = lazy(() => import('./PersonalDashboard'));
 const OAuthConsent = lazy(() => import('./OAuthConsent'));
 import PwaPrompt from './components/PwaPrompt';
 import PushPrompt from './components/PushPrompt';
@@ -61,9 +62,9 @@ function MarketingLayout({ children, seo }) {
         <ScrollToTop />
         <MarketingNavbar />
         {/* The scene is sticky inside this box, so it stops where the footer starts. */}
-        <div className="flex-grow" style={{ position: 'relative', minHeight: '100vh' }}>
+        <div className="flex-grow" style={{ position: 'relative', minHeight: 'calc(100vh / var(--tf-zoom, 1))' }}>
           <SceneBackdrop rings={pathname === '/'} />
-          <main style={{ position: 'relative', zIndex: 1, marginTop: '-100vh' }}>{children}</main>
+          <main style={{ position: 'relative', zIndex: 1, marginTop: 'calc(-100vh / var(--tf-zoom, 1))' }}>{children}</main>
         </div>
         <MarketingFooter />
       </div>
@@ -97,7 +98,7 @@ function ProfileLoadError() {
   return (
     <div
       style={{
-        minHeight: '100vh',
+        minHeight: 'calc(100vh / var(--tf-zoom, 1))',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
@@ -152,6 +153,11 @@ function onboardingScreen(profile) {
   return null;
 }
 
+/** Accounts made for personal use have their own portal (habit tracker) instead of the team dashboards. */
+function isPersonal(profile) {
+  return profile?.org?.kind === 'personal';
+}
+
 function RoleRouter() {
   const { user, profile, loading } = useAuth();
   if (loading && !profile) return <FullLoader />;
@@ -160,6 +166,7 @@ function RoleRouter() {
 
   const gate = onboardingScreen(profile);
   if (gate) return gate;
+  if (isPersonal(profile)) return <Navigate to="/personal" replace />;
 
   const userRole = profile?.role;
   const base = userRole === 'admin' ? '/admin' : userRole === 'manager' ? '/manager' : '/dashboard';
@@ -174,6 +181,7 @@ function ProtectedAdmin({ children }) {
   if (!user) return <Navigate to="/login" replace />;
   if (!profile) return <ProfileLoadError />;
   if (onboardingScreen(profile)) return <Navigate to="/app" replace />;
+  if (isPersonal(profile)) return <Navigate to="/personal" replace />;
 
   const userRole = profile?.role;
   if (userRole !== 'admin') return <Navigate to={userRole === 'manager' ? '/manager' : '/dashboard'} replace />;
@@ -186,6 +194,7 @@ function ProtectedManager({ children }) {
   if (!user) return <Navigate to="/login" replace />;
   if (!profile) return <ProfileLoadError />;
   if (onboardingScreen(profile)) return <Navigate to="/app" replace />;
+  if (isPersonal(profile)) return <Navigate to="/personal" replace />;
   if (profile.role !== 'manager') return <Navigate to="/app" replace />;
   return children;
 }
@@ -196,13 +205,23 @@ function ProtectedEmployee({ children }) {
   if (!user) return <Navigate to="/login" replace />;
   if (!profile) return <ProfileLoadError />;
   if (onboardingScreen(profile)) return <Navigate to="/app" replace />;
+  if (isPersonal(profile)) return <Navigate to="/personal" replace />;
   if (profile.role === 'manager') return <Navigate to="/manager" replace />;
+  return children;
+}
+
+function ProtectedPersonal({ children }) {
+  const { user, profile, loading } = useAuth();
+  if (loading && !profile) return <FullLoader />;
+  if (!user) return <Navigate to="/login" replace />;
+  if (!profile) return <ProfileLoadError />;
+  if (onboardingScreen(profile) || !isPersonal(profile)) return <Navigate to="/app" replace />;
   return children;
 }
 
 function FullLoader() {
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--tf-page)' }}>
+    <div style={{ minHeight: 'calc(100vh / var(--tf-zoom, 1))', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--tf-page)' }}>
       <div className="spinner" style={{ width: 22, height: 22 }} />
     </div>
   );
@@ -248,6 +267,8 @@ export default function App() {
             <Route path="/dashboard" element={<Navigate to="/dashboard/tasks" replace />} />
             <Route path="/manager" element={<Navigate to="/manager/tasks" replace />} />
             <Route path="/manager/*" element={<AppScreen><ProtectedManager><EmployeeDashboard role="manager" /></ProtectedManager></AppScreen>} />
+            <Route path="/personal" element={<Navigate to="/personal/habits" replace />} />
+            <Route path="/personal/*" element={<AppScreen><ProtectedPersonal><PersonalDashboard /></ProtectedPersonal></AppScreen>} />
             <Route path="/dashboard/*" element={<AppScreen><ProtectedEmployee><EmployeeDashboard /></ProtectedEmployee></AppScreen>} />
 
             {/* Unknown URLs get a real "not found" page (noindex) instead of silently showing the home page. */}

@@ -13,7 +13,7 @@ export default function SceneBackdrop({ rings }) {
   const onReady = useCallback(() => setReady(true), [setReady]);
   const onFail = useCallback(() => setReady(false), [setReady]);
   return (
-    <div aria-hidden="true" style={{ position: 'sticky', top: 0, height: '100vh', zIndex: 0, pointerEvents: 'none' }}>
+    <div aria-hidden="true" style={{ position: 'sticky', top: 0, height: 'calc(100vh / var(--tf-zoom, 1))', zIndex: 0, pointerEvents: 'none' }}>
       <Suspense fallback={null}>
         <HeroScene rings={rings} onReady={onReady} onFail={onFail} />
       </Suspense>

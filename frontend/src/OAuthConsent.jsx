@@ -51,7 +51,7 @@ export default function OAuthConsent() {
 
   const app = info?.client_name || 'This app';
   return (
-    <div style={{ minHeight: '100vh', background: 'var(--tf-page)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 24, gap: 18 }}>
+    <div style={{ minHeight: 'calc(100vh / var(--tf-zoom, 1))', background: 'var(--tf-page)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 24, gap: 18 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <img src="/logo-mark.png" alt="" width={30} height={30} style={{ width: 30, height: 30, borderRadius: 8 }} />
         <span style={{ fontSize: 19, fontWeight: 600, color: 'var(--tf-text)' }}>TaskFlow</span>
@@ -60,7 +60,7 @@ export default function OAuthConsent() {
       <div style={card}>
         {!requestId || (error && !info) ? (
           <div style={{ textAlign: 'center' }}>
-            <AlertCircle size={36} strokeWidth={1.6} style={{ color: '#dc2626', marginBottom: 12 }} />
+            <AlertCircle size={36} strokeWidth={1.6} style={{ color: '#ef4444', marginBottom: 12 }} />
             <h1 style={{ fontSize: 20, fontWeight: 600, color: 'var(--tf-text)', margin: 0 }}>Connection link expired</h1>
             <p style={{ ...muted, marginTop: 8 }}>{error || 'This link is missing its request.'} Go back to the app you were connecting and try again.</p>
           </div>
@@ -84,7 +84,7 @@ export default function OAuthConsent() {
             <p style={{ ...muted, fontSize: 13, marginTop: 14 }}>
               Only allow apps you trust. You can disconnect it at any time from your Profile page.
             </p>
-            {error && <p role="alert" style={{ fontSize: 13, color: '#dc2626', marginTop: 10 }}>{error}</p>}
+            {error && <p role="alert" style={{ fontSize: 13, color: '#ef4444', marginTop: 10 }}>{error}</p>}
             <div style={{ display: 'flex', gap: 10, marginTop: 20 }}>
               <button className="btn btn-ghost" style={{ flex: 1, justifyContent: 'center' }} disabled={!!busy} onClick={() => decide('deny')}>
                 {busy === 'deny' ? <span className="spinner" style={{ width: 15, height: 15 }} /> : 'Deny'}

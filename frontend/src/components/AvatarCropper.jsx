@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { uiZoom } from '../uiZoom';
 import { ZoomIn, ZoomOut } from 'lucide-react';
 
 const VIEW = 280; // the crop window, in CSS px
@@ -65,7 +66,8 @@ export default function AvatarCropper({ file, onCancel, onDone, busy = false }) 
   function onPointerMove(e) {
     const d = dragRef.current;
     if (!d) return;
-    setOffset(clamp({ x: d.start.x + e.clientX - d.x, y: d.start.y + e.clientY - d.y }));
+    const z = uiZoom(); // pointer moves in screen pixels; the crop offset is in CSS pixels
+    setOffset(clamp({ x: d.start.x + (e.clientX - d.x) / z, y: d.start.y + (e.clientY - d.y) / z }));
   }
   function onPointerUp() { dragRef.current = null; }
 

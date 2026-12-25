@@ -5,6 +5,7 @@ import {
   type GhFetch, type GithubHooks,
 } from "./github.ts";
 import { accessState, TRIAL_DAYS, validateInquiry, type OrgBilling } from "./billing.ts";
+import { checkinDayError, HABIT_HISTORY_DAYS, HABIT_LIMIT, parseHabitInput, parseHierarchy } from "./habits.ts";
 import {
   ACCESS_TOKEN_TTL_S, authServerMetadata, GRANT_TTL_S, handleRpc, isAllowedRedirectUri, MCP_SCOPE, pkceMatches,
   protectedResourceMetadata, randomToken, REFRESH_TOKEN_TTL_S, sha256Hex, validateRegistration, wwwAuthenticate,
@@ -2144,7 +2145,7 @@ async function handleAuthMe(req: Request) {
   // Onboarding routing info (additive — existing fields are unchanged).
   let org: any = null;
   if (data.org_id) {
-    const { data: o } = await supabase.from("organizations").select("id, name, org_uid").eq("id", data.org_id).maybeSingle();
+    const { data: o } = await supabase.from("organizations").select("id, name, org_uid, kind, hierarchy").eq("id", data.org_id).maybeSingle();
     org = o ?? null;
   }
   let joinRequest: any = null;
@@ -2220,7 +2221,7 @@ async function handleAuthProfiles(req: Request) {
   const auth = await requireAuth(req);
   if ("error" in auth) return auth.error;
   const { user } = auth;
-  let pq = supabase.from("profiles").select("id, email, full_name, role").order("full_name");
+  let pq = supabase.from("profiles").select("id, email, full_name, role, avatar_url, stick_figure").order("full_name");
   if (user.org_id) pq = pq.eq("org_id", user.org_id);
   else pq = pq.eq("id", user.id);
   const { data, error } = await pq;
@@ -3357,7 +3358,8 @@ async function handleOtpVerify(req: Request) {
 async function handleOrgLookup(req: Request) {
   const code = (new URL(req.url).searchParams.get("code") || "").replace(/\D+/g, "");
   if (code.length !== 6) return json({ error: "Enter the 6-digit organization code." }, 400);
-  const { data: org } = await supabase.from("organizations").select("id, name").eq("org_uid", code).maybeSingle();
+  // Personal workspaces have a code too, but nobody can join them.
+  const { data: org } = await supabase.from("organizations").select("id, name").eq("org_uid", code).eq("kind", "team").maybeSingle();
   if (!org) return json({ error: "No organization found with that code." }, 404);
   return json({ id: org.id, name: org.name });
 }
@@ -3380,11 +3382,30 @@ async function handleOnboarding(req: Request) {
 
   const mode = String(body.mode ?? "").toLowerCase();
 
+  // Personal use: a one-person workspace of their own. They own it (admin), and the app opens the personal portal for it.
+  if (mode === "personal") {
+    const firstName = String(me.full_name || "").trim().split(/\s+/)[0];
+    const name = firstName ? `${firstName}'s space` : "My space";
+    const { data: org, error: oErr } = await supabase.from("organizations")
+      .insert([{ name, kind: "personal" }]).select("id, name, org_uid, kind, hierarchy").single();
+    if (oErr || !org) return json({ error: oErr?.message || "Could not create your personal space." }, 400);
+    const { error: pErr } = await supabase.from("profiles")
+      .update({ phone: e164, phone_verified: true, role: "admin", org_id: org.id }).eq("id", user.id);
+    if (pErr) {
+      await supabase.from("organizations").delete().eq("id", org.id);
+      return json({ error: pErr.message }, 400);
+    }
+    await supabase.from("phone_otps").delete().eq("phone", digits);
+    return json({ status: "active", role: "admin", org });
+  }
+
   if (mode === "create") {
     const orgName = String(body.orgName ?? "").trim();
     if (!orgName) return json({ error: "Organization name is required." }, 400);
+    const hierarchy = body.hierarchy == null ? "admin_manager_employee" : parseHierarchy(body.hierarchy);
+    if (!hierarchy) return json({ error: "Choose Admin → Manager → Employee, or Admin → Employee." }, 400);
     const { data: org, error: oErr } = await supabase.from("organizations")
-      .insert([{ name: orgName }]).select("id, name, org_uid").single();   // org_uid auto-generated
+      .insert([{ name: orgName, kind: "team", hierarchy }]).select("id, name, org_uid, kind, hierarchy").single();   // org_uid auto-generated
     if (oErr || !org) return json({ error: oErr?.message || "Could not create organization." }, 400);
     const { error: pErr } = await supabase.from("profiles")
       .update({ phone: e164, phone_verified: true, role: "admin", org_id: org.id }).eq("id", user.id);
@@ -3396,7 +3417,7 @@ async function handleOnboarding(req: Request) {
   if (mode === "join") {
     const code = String(body.orgCode ?? "").replace(/\D+/g, "");
     if (code.length !== 6) return json({ error: "Enter the 6-digit organization code." }, 400);
-    const { data: org } = await supabase.from("organizations").select("id, name").eq("org_uid", code).maybeSingle();
+    const { data: org } = await supabase.from("organizations").select("id, name").eq("org_uid", code).eq("kind", "team").maybeSingle();
     if (!org) return json({ error: "No organization found with that code." }, 404);
 
     // Stay org-less until an admin approves.
@@ -3423,7 +3444,89 @@ async function handleOnboarding(req: Request) {
     return json({ status: "pending_approval", org: { id: org.id, name: org.name } });
   }
 
-  return json({ error: "Choose to create a new organization or join an existing one." }, 400);
+  return json({ error: "Choose personal use, or create or join an organization." }, 400);
+}
+
+/** The workspace's kind and hierarchy. Older rows (before the columns existed) read as a three-level team. */
+async function orgSetup(orgId: string): Promise<{ kind: "team" | "personal"; hierarchy: "admin_manager_employee" | "admin_employee" }> {
+  const { data } = await supabase.from("organizations").select("kind, hierarchy").eq("id", orgId).maybeSingle();
+  return {
+    kind: data?.kind === "personal" ? "personal" : "team",
+    hierarchy: data?.hierarchy === "admin_employee" ? "admin_employee" : "admin_manager_employee",
+  };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Personal portal: habit tracker. Each person sees and changes only their own habits.
+//   GET    /habits?days=N          habits + check-ins of the last N days (default 35)
+//   POST   /habits                 add one { name, icon, category, catalog_key? }
+//   DELETE /habits/:id             remove one (and its check-ins)
+//   PUT    /habits/:id/checkins/:day     tick a day
+//   DELETE /habits/:id/checkins/:day     untick it
+// ─────────────────────────────────────────────────────────────────────────────
+async function handleHabits(req: Request, path: string) {
+  if (path !== "/habits" && !path.startsWith("/habits/")) return null;
+  const auth = await requireAuth(req);
+  if ("error" in auth) return auth.error;
+  const { user } = auth;
+
+  if (path === "/habits" && req.method === "GET") {
+    const asked = Number(new URL(req.url).searchParams.get("days") || 35);
+    const days = Math.min(HABIT_HISTORY_DAYS, Math.max(1, Number.isFinite(asked) ? Math.floor(asked) : 35));
+    const since = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+    const [{ data: habits, error }, { data: checkins, error: cErr }] = await Promise.all([
+      supabase.from("habits").select("id, name, icon, category, catalog_key, position, created_at")
+        .eq("profile_id", user.id).order("position", { ascending: true }).order("created_at", { ascending: true }),
+      supabase.from("habit_checkins").select("habit_id, day").eq("profile_id", user.id).gte("day", since),
+    ]);
+    if (error || cErr) return json({ error: (error || cErr)!.message }, 500);
+    const byHabit = new Map<string, string[]>();
+    for (const c of (checkins || []) as any[]) {
+      const list = byHabit.get(c.habit_id) || [];
+      list.push(c.day);
+      byHabit.set(c.habit_id, list);
+    }
+    return json({ habits: (habits || []).map((h: any) => ({ ...h, checkins: (byHabit.get(h.id) || []).sort() })), since });
+  }
+
+  if (path === "/habits" && req.method === "POST") {
+    const parsed = parseHabitInput(await parseBody(req));
+    if ("error" in parsed) return json({ error: parsed.error }, 400);
+    const { count } = await supabase.from("habits").select("id", { count: "exact", head: true }).eq("profile_id", user.id);
+    if ((count ?? 0) >= HABIT_LIMIT) return json({ error: `You can track up to ${HABIT_LIMIT} habits.` }, 400);
+    const { data, error } = await supabase.from("habits")
+      .insert({ ...parsed.fields, profile_id: user.id, position: count ?? 0 })
+      .select("id, name, icon, category, catalog_key, position, created_at").single();
+    if (error) {
+      if ((error as any).code === "23505") return json({ error: "You are already tracking that habit." }, 409);
+      return json({ error: error.message }, 400);
+    }
+    return json({ ...data, checkins: [] }, 201);
+  }
+
+  const one = path.match(/^\/habits\/([0-9a-f-]{36})$/i);
+  if (one && req.method === "DELETE") {
+    const { data, error } = await supabase.from("habits").delete().eq("id", one[1]).eq("profile_id", user.id).select("id");
+    if (error) return json({ error: error.message }, 400);
+    if (!data?.length) return json({ error: "Habit not found." }, 404);
+    return json({ ok: true });
+  }
+
+  const tick = path.match(/^\/habits\/([0-9a-f-]{36})\/checkins\/([^/]+)$/i);
+  if (tick && (req.method === "PUT" || req.method === "DELETE")) {
+    const [, habitId, day] = tick;
+    const dayErr = checkinDayError(day);
+    if (dayErr) return json({ error: dayErr }, 400);
+    const { data: habit } = await supabase.from("habits").select("id").eq("id", habitId).eq("profile_id", user.id).maybeSingle();
+    if (!habit) return json({ error: "Habit not found." }, 404);
+    const { error } = req.method === "PUT"
+      ? await supabase.from("habit_checkins").upsert({ habit_id: habitId, profile_id: user.id, day }, { onConflict: "habit_id,day", ignoreDuplicates: true })
+      : await supabase.from("habit_checkins").delete().eq("habit_id", habitId).eq("profile_id", user.id).eq("day", day);
+    if (error) return json({ error: error.message }, 400);
+    return json({ ok: true, habit_id: habitId, day, done: req.method === "PUT" });
+  }
+
+  return json({ error: "Not found" }, 404);
 }
 
 async function assertTaskAccess(user: AppUser, taskId: string): Promise<Response | null> {
@@ -3632,6 +3735,7 @@ async function handleTasks(req: Request, path: string) {
     const { data: taskRows, error: taskError } = await taskQuery;
     if (taskError) return json({ error: taskError.message }, 400);
     let visibleTasks = taskRows || [];
+    let timerTeamIds: string[] = [];
     if (user.role === "admin") {
       try {
         const roles = await loadOrgRoleByIdForEdge(user.org_id);
@@ -3640,15 +3744,20 @@ async function handleTasks(req: Request, path: string) {
         return json({ error: (e as Error).message || "Could not verify timer access." }, 500);
       }
     } else {
-      visibleTasks = visibleTasks.filter((task) => employeeSeesShapedAssigneeRow(user.id, {
-        assignee_id: task.assignee_id,
-        assignee_ids: (task.task_assignees || []).map((row: { profile_id: string }) => row.profile_id),
-      }));
+      // A manager also sees the tasks of the people in the teams they run, so the Timer page can show their team's time.
+      const team = user.role === "manager" ? new Set(await managedMemberIds(user.id, user.org_id)) : new Set<string>();
+      visibleTasks = visibleTasks.filter((task) => {
+        const assignees = (task.task_assignees || []).map((row: { profile_id: string }) => row.profile_id);
+        if (employeeSeesShapedAssigneeRow(user.id, { assignee_id: task.assignee_id, assignee_ids: assignees })) return true;
+        return team.size > 0 && [task.assignee_id, ...assignees].some((id) => id && team.has(id));
+      });
+      timerTeamIds = [...team];
     }
     const visibleTaskIds = visibleTasks.map((task) => task.id);
     if (!visibleTaskIds.length) return json({ sessions: [], people: user.role === "admin" ? [] : [{ id: user.id, full_name: "You" }] });
     let timerQuery = supabase.from("task_timer_sessions").select("id, org_id, task_id, user_id, started_at, ended_at, adjusted_at, adjusted_by, original_ended_at, adjust_reason").eq("org_id", user.org_id).in("task_id", visibleTaskIds);
-    if (user.role !== "admin") timerQuery = timerQuery.eq("user_id", user.id);
+    // Employees see only their own sessions; a manager also sees their team members' sessions.
+    if (user.role !== "admin") timerQuery = timerQuery.in("user_id", [user.id, ...timerTeamIds]);
     const { data: sessionRows, error: sessionError } = await timerQuery.order("started_at", { ascending: false });
     if (sessionError) return json({ error: sessionError.message }, 400);
     const participantIds = [...new Set([...(sessionRows || []).map((session) => session.user_id), ...visibleTasks.flatMap((task) =>
@@ -5852,8 +5961,12 @@ async function handleDrive(req: Request, path: string) {
 }
 
 // ── Leave portal ──
-// Employees request leave; an admin of the same organisation approves or rejects it. Every route is org-scoped, an
-// employee only ever sees and changes their own requests, and only an admin can change a request's status.
+// Employees request leave. Who decides is the organisation's choice (organizations.leave_approval):
+//   admin               only an admin approves or rejects (the default)
+//   manager_then_admin  the employee's team manager reviews first, then an admin gives the final approval
+//   manager             the employee's team manager approves or rejects on their own
+// An admin can decide any request at any time. Every route is org-scoped and an employee only ever sees and changes
+// their own requests.
 const LEAVE_TYPES = ["sick", "exam", "emergency", "trip", "half day", "late coming"];
 // These two only make sense within a single day.
 const SINGLE_DAY_LEAVE_TYPES = ["half day", "late coming"];
@@ -5898,6 +6011,22 @@ async function leaveNames(ids: string[]): Promise<Map<string, string>> {
   for (const p of (data || []) as any[]) map.set(p.id, p.full_name || p.email || "Unknown");
   return map;
 }
+const LEAVE_APPROVAL_MODES = ["admin", "manager_then_admin", "manager"] as const;
+type LeaveApprovalMode = typeof LEAVE_APPROVAL_MODES[number];
+
+/** The organisation's leave approval setting. Falls back to "admin" (the old behaviour) if it can't be read. */
+async function leaveApprovalMode(orgId: string): Promise<LeaveApprovalMode> {
+  const { data, error } = await supabase.from("organizations").select("leave_approval").eq("id", orgId).maybeSingle();
+  const mode = !error && data ? String((data as any).leave_approval || "") : "";
+  return (LEAVE_APPROVAL_MODES as readonly string[]).includes(mode) ? mode as LeaveApprovalMode : "admin";
+}
+
+/** Where a new request from this user waits first: their team manager when the setting allows it, otherwise an admin. */
+async function leaveFirstStage(user: AppUser, mode: LeaveApprovalMode): Promise<"manager" | "admin"> {
+  if (mode === "admin" || user.role !== "employee") return "admin";
+  return (await managerIdsOf(user.id, user.org_id)).length ? "manager" : "admin";
+}
+
 function leaveShape(r: any, names: Map<string, string>) {
   return {
     id: r.id, user_id: r.user_id, employee_name: names.get(r.user_id) || "Unknown",
@@ -5906,6 +6035,11 @@ function leaveShape(r: any, names: Map<string, string>) {
     reason: r.reason, status: r.status,
     reviewed_by_name: r.reviewed_by ? (names.get(r.reviewed_by) || null) : null,
     reviewed_at: r.reviewed_at, review_note: r.review_note, created_at: r.created_at,
+    // Two-step review: where a pending request is waiting, and what the manager decided.
+    review_stage: r.status === "pending" ? (r.review_stage === "manager" ? "manager" : "admin") : null,
+    manager_reviewed_by_name: r.manager_reviewed_by ? (names.get(r.manager_reviewed_by) || null) : null,
+    manager_reviewed_at: r.manager_reviewed_at ?? null,
+    manager_note: r.manager_note ?? null,
   };
 }
 
@@ -5917,17 +6051,39 @@ async function handleLeaves(req: Request, path: string) {
   if (!user.org_id) return json({ error: "Your profile has no organization." }, 400);
   const isAdmin = user.role === "admin";
 
+  // GET/PATCH /leaves/settings — who approves leave in this organisation. Everyone can read it; only an admin changes it.
+  if (path === "/leaves/settings") {
+    if (req.method === "GET") return json({ leave_approval: await leaveApprovalMode(user.org_id) });
+    if (req.method === "PATCH") {
+      if (!isAdmin) return json({ error: "Only an admin can change who approves leave." }, 403);
+      const body: any = await parseBody(req);
+      const mode = String(body?.leave_approval ?? "");
+      if (!(LEAVE_APPROVAL_MODES as readonly string[]).includes(mode)) {
+        return json({ error: "Choose admin, manager_then_admin or manager." }, 400);
+      }
+      const { error } = await supabase.from("organizations").update({ leave_approval: mode }).eq("id", user.org_id);
+      if (error) return json({ error: error.message }, 400);
+      // Back to admin-only: anything still waiting on a manager moves to the admin queue.
+      if (mode === "admin") {
+        await supabase.from("leave_requests").update({ review_stage: null, updated_at: new Date().toISOString() })
+          .eq("org_id", user.org_id).eq("status", "pending").eq("review_stage", "manager");
+      }
+      return json({ leave_approval: mode });
+    }
+    return json({ error: "Not found" }, 404);
+  }
+
   if (path === "/leaves" && req.method === "GET") {
     let q = supabase.from("leave_requests").select("*").eq("org_id", user.org_id)
       .order("start_date", { ascending: false }).order("created_at", { ascending: false }).limit(500);
     if (user.role === "manager") {
-      // A manager sees their own leave plus the leave of the people in their teams (read-only: only an admin decides).
+      // A manager sees their own leave plus the leave of the people in their teams; the org setting says whether they decide.
       q = q.in("user_id", [user.id, ...(await managedMemberIds(user.id, user.org_id))]);
     } else if (!isAdmin) q = q.eq("user_id", user.id);
     const { data, error } = await q;
     if (error) return json({ error: error.message }, 400);
     const rows = (data || []) as any[];
-    const names = await leaveNames(rows.flatMap((r) => [r.user_id, r.reviewed_by]));
+    const names = await leaveNames(rows.flatMap((r) => [r.user_id, r.reviewed_by, r.manager_reviewed_by]));
     return json(rows.map((r) => leaveShape(r, names)));
   }
 
@@ -5938,8 +6094,11 @@ async function handleLeaves(req: Request, path: string) {
     const { data: clash } = await supabase.from("leave_requests").select("id").eq("user_id", user.id)
       .in("status", ["pending", "approved"]).lte("start_date", f.end_date).gte("end_date", f.start_date).limit(1);
     if (clash && clash.length) return json({ error: "You already have a pending or approved leave request on those dates." }, 409);
+    const stage = await leaveFirstStage(user, await leaveApprovalMode(user.org_id));
+    // review_stage is only written when it is "manager", so a database without the column still takes admin-only requests.
     const { data, error } = await supabase.from("leave_requests")
-      .insert([{ org_id: user.org_id, user_id: user.id, ...f, status: "pending" }]).select("*").single();
+      .insert([{ org_id: user.org_id, user_id: user.id, ...f, status: "pending", ...(stage === "manager" ? { review_stage: "manager" } : {}) }])
+      .select("*").single();
     if (error) return json({ error: error.message }, 400);
     return json(leaveShape(data, await leaveNames([user.id])), 201);
   }
@@ -5961,13 +6120,36 @@ async function handleLeaves(req: Request, path: string) {
     const body: any = await parseBody(req);
     const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
     if (body.status !== undefined) {
-      if (!isAdmin) return json({ error: "Only an admin can approve or reject leave." }, 403);
       const status = String(body.status).toLowerCase();
       if (!["pending", "approved", "rejected"].includes(status)) return json({ error: "Status must be pending, approved or rejected." }, 400);
-      update.status = status;
-      update.reviewed_by = status === "pending" ? null : user.id;
-      update.reviewed_at = status === "pending" ? null : new Date().toISOString();
-      update.review_note = String(body.review_note ?? "").trim().slice(0, 500) || null;
+      const note = String(body.review_note ?? "").trim().slice(0, 500) || null;
+      const now = new Date().toISOString();
+      const hasStage = Object.prototype.hasOwnProperty.call(row, "review_stage");
+      if (isAdmin) {
+        // The admin's word is final at any stage.
+        update.status = status;
+        update.reviewed_by = status === "pending" ? null : user.id;
+        update.reviewed_at = status === "pending" ? null : now;
+        update.review_note = note;
+        if (hasStage) {
+          update.review_stage = null;
+          if (status === "pending") { update.manager_reviewed_by = null; update.manager_reviewed_at = null; update.manager_note = null; }
+        }
+      } else {
+        // A manager decides only when the setting allows it, only for their own team, and only at the manager step.
+        const mode = await leaveApprovalMode(user.org_id);
+        if (user.role !== "manager" || mode === "admin") return json({ error: "Only an admin can approve or reject leave." }, 403);
+        if (isOwner) return json({ error: "An admin decides your own leave." }, 403);
+        if (row.status !== "pending" || row.review_stage !== "manager") return json({ error: "This request is not waiting for your review." }, 409);
+        if (!(await managedMemberIds(user.id, user.org_id)).includes(row.user_id)) return json({ error: "This person is not in one of your teams." }, 403);
+        if (status === "pending") return json({ error: "Approve or reject the request." }, 400);
+        Object.assign(update, { manager_reviewed_by: user.id, manager_reviewed_at: now, manager_note: note });
+        if (status === "approved" && mode === "manager_then_admin") {
+          update.review_stage = "admin"; // stays pending, now with an admin for the final approval
+        } else {
+          Object.assign(update, { status, reviewed_by: user.id, reviewed_at: now, review_note: note, review_stage: null });
+        }
+      }
     } else {
       if (!isOwner) return json({ error: "You can only edit your own requests." }, 403);
       if (row.status !== "pending") return json({ error: "Only pending requests can be edited." }, 409);
@@ -5982,7 +6164,7 @@ async function handleLeaves(req: Request, path: string) {
     }
     const { data, error } = await supabase.from("leave_requests").update(update).eq("id", row.id).select("*").single();
     if (error) return json({ error: error.message }, 400);
-    return json(leaveShape(data, await leaveNames([data.user_id, data.reviewed_by])));
+    return json(leaveShape(data, await leaveNames([data.user_id, data.reviewed_by, data.manager_reviewed_by])));
   }
 
   return json({ error: "Not found" }, 404);
@@ -6121,7 +6303,7 @@ async function managerTeamsShape(teams: any[]): Promise<any[]> {
   if (!teams.length) return [];
   const { data: links } = await supabase.from("team_members").select("team_id, user_id").in("team_id", teams.map((t) => t.id));
   const ids = [...new Set([...(links ?? []).map((l: any) => l.user_id), ...teams.map((t) => t.manager_id)])];
-  const { data: profs } = ids.length ? await supabase.from("profiles").select("id, full_name, email").in("id", ids) : { data: [] as any[] };
+  const { data: profs } = ids.length ? await supabase.from("profiles").select("id, full_name, email, avatar_url, stick_figure").in("id", ids) : { data: [] as any[] };
   const byId = new Map((profs ?? []).map((p: any) => [p.id, p]));
   return teams.map((t) => ({
     id: t.id, name: t.name, manager_id: t.manager_id,
@@ -6129,6 +6311,7 @@ async function managerTeamsShape(teams: any[]): Promise<any[]> {
     created_at: t.created_at,
     members: (links ?? []).filter((l: any) => l.team_id === t.id).map((l: any) => ({
       id: l.user_id, full_name: byId.get(l.user_id)?.full_name || "", email: byId.get(l.user_id)?.email || "",
+      avatar_url: byId.get(l.user_id)?.avatar_url ?? null, stick_figure: byId.get(l.user_id)?.stick_figure ?? null,
     })),
   }));
 }
@@ -6154,7 +6337,7 @@ async function handleManager(req: Request, path: string) {
 
   // People a manager can put on a team: the organisation's employees.
   if (req.method === "GET" && path === "/manager/people") {
-    const { data, error } = await supabase.from("profiles").select("id, full_name, email, phone")
+    const { data, error } = await supabase.from("profiles").select("id, full_name, email, phone, avatar_url, stick_figure")
       .eq("org_id", user.org_id).eq("role", "employee").order("full_name", { ascending: true });
     if (error) return json({ error: error.message }, 400);
     return json(data ?? []);
@@ -6352,6 +6535,11 @@ async function handleAdmin(req: Request, path: string) {
       return json({ error: "Your profile has no organization; cannot create users." }, 400);
     }
     const role = rawRole === "admin" ? "admin" : rawRole === "manager" ? "manager" : "employee";
+    const setup = await orgSetup(user.org_id);
+    if (setup.kind === "personal") return json({ error: "A personal space is just for you. Create an organization to add people." }, 400);
+    if (role === "manager" && setup.hierarchy === "admin_employee") {
+      return json({ error: "This workspace uses Admin → Employee, so it has no managers." }, 400);
+    }
 
     const { data: created, error } = await supabase.auth.admin.createUser({
       email,
@@ -6436,6 +6624,9 @@ async function handleAdmin(req: Request, path: string) {
     let wasManager = false;
     if (rawRole !== undefined) {
       if (rawRole !== "admin" && rawRole !== "manager" && rawRole !== "employee") return json({ error: "Role must be admin, manager or employee." }, 400);
+      if (rawRole === "manager" && (await orgSetup(user.org_id)).hierarchy === "admin_employee") {
+        return json({ error: "This workspace uses Admin → Employee, so it has no managers." }, 400);
+      }
       const { data: cur } = await supabase.from("profiles").select("role").eq("id", targetId).maybeSingle();
       if (cur && cur.role !== rawRole) {
         if (targetId === user.id) return json({ error: "You cannot change your own role." }, 400);
@@ -7556,6 +7747,9 @@ Deno.serve(async (req): Promise<Response> => {
 
     const leavesResp = await handleLeaves(req, path);
     if (leavesResp) return leavesResp;
+
+    const habitsResp = await handleHabits(req, path);
+    if (habitsResp) return habitsResp;
 
     const projectsResp = await handleProjects(req, path);
     if (projectsResp) return projectsResp;

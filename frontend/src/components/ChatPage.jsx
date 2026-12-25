@@ -3,13 +3,21 @@ import { createPortal } from 'react-dom';
 import {
   Hash, Lock, Search, Send, Trash2, ArrowLeft, ArrowDown, MessageSquarePlus, Paperclip, Mic, Square, Pencil, X,
   FileText, Download, Reply, MoreVertical, Copy, Users, Plus, Check, LogOut, Crown, UserPlus, Info, PanelLeftClose, PanelLeftOpen,
+  Play, Pause,
 } from 'lucide-react';
 import supabase from '../supabaseClient';
+import { demoChatClient, isChatDemo, setDemoChatUser } from './chatDemoData';
+
+// Sample chats replace the real ones in demo mode (?demo-chat or the local mock API); see chatDemoData.js.
+const db = () => (isChatDemo() ? demoChatClient : supabase);
 import { realtimeOff } from '../realtimeState';
 import api from '../api';
 import { chatFileUrl, downloadChatFile } from '../chatFiles';
 import { useAuth } from '../AuthContext';
 import { useLiveRefresh } from '../useRealtime';
+import { takeOpenChatRequest } from '../chatOpenRequest';
+import { personTone } from '../personColor';
+import { uiZoom } from '../uiZoom';
 
 const MESSAGE_LIMIT = 300;
 // Last-seen messages per conversation, kept for the session so reopening a chat paints instantly (and is then refreshed).
@@ -91,13 +99,9 @@ export function sameRun(a, b) {
   return gap < 5 * 60000 && new Date(a.created_at).toDateString() === new Date(b.created_at).toDateString();
 }
 
-// Light theme gives every person a pastel of the palette, so faces are easy to tell apart in the list.
-const TONES = ['lime', 'lavender', 'sky', 'mint', 'yellow', 'rose'];
-function toneOf(name) {
-  let h = 0;
-  for (const ch of String(name || '?')) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return TONES[h % TONES.length];
-}
+// Each person has their own colour from sign-up (personColor.js): their face in the list and their name in group chats.
+
+const membersLabel = (n) => `${n} ${n === 1 ? 'member' : 'members'}`;
 
 function attachmentLabel(m) {
   const t = m.attachment_type || '';
@@ -115,8 +119,8 @@ function withBumpedConversation(list, msg) {
     .sort((x, y) => new Date(y.last_message_at) - new Date(x.last_message_at));
 }
 
-function Avatar({ name, size = 34, group = false, team = false }) {
-  const kind = group ? ' is-group' : team ? ' is-team' : ` tone-${toneOf(name)}`;
+function Avatar({ name, person, size = 34, group = false, team = false }) {
+  const kind = group ? ' is-group' : team ? ' is-team' : ` tone-${personTone(person)}`;
   return (
     <span
       aria-hidden="true"
@@ -178,13 +182,71 @@ function ImageLightbox({ url, name, path, onClose, pdf = false }) {
           ~75% of the height, never stretched beyond its real size. */}
       {pdf ? (
         pdfUrl
-          ? <iframe title={name} src={pdfUrl} style={{ width: 'min(94vw, 1000px)', height: '100%', border: 0, borderRadius: 10, background: '#fff' }} />
+          ? <iframe title={name} src={pdfUrl} style={{ width: 'min(calc(94vw / var(--tf-zoom, 1)), 1000px)', height: '100%', border: 0, borderRadius: 10, background: '#fff' }} />
           : <span style={{ color: '#fff', fontSize: 14 }}>{pdfFailed ? 'Could not load the preview. Use the download button.' : 'Loading…'}</span>
       ) : (
-        <img src={url} alt={name} style={{ width: 'auto', height: 'auto', maxWidth: 'min(90vw, 900px)', maxHeight: 'min(75vh, 700px)', objectFit: 'contain', borderRadius: 10, boxShadow: '0 12px 40px rgba(0,0,0,0.5)' }} />
+        <img src={url} alt={name} style={{ width: 'auto', height: 'auto', maxWidth: 'min(calc(90vw / var(--tf-zoom, 1)), 900px)', maxHeight: 'min(calc(75vh / var(--tf-zoom, 1)), 700px)', objectFit: 'contain', borderRadius: 10, boxShadow: '0 12px 40px rgba(0,0,0,0.5)' }} />
       )}
     </div>,
     document.body,
+  );
+}
+
+const mmss = (sec) => {
+  if (!Number.isFinite(sec) || sec < 0) return '0:00';
+  const s = Math.floor(sec);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+/** A voice message drawn in the bubble's own colours (white on your dark bubbles), instead of the browser's grey player. */
+function VoiceNote({ url }) {
+  const audioRef = useRef(null);
+  const [playing, setPlaying] = useState(false);
+  const [time, setTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+
+  function toggle() {
+    const a = audioRef.current;
+    if (!a) return;
+    if (a.paused) a.play().catch(() => {}); else a.pause();
+  }
+  function seek(e) {
+    const a = audioRef.current;
+    if (!a || !duration) return;
+    a.currentTime = Number(e.target.value);
+    setTime(a.currentTime);
+  }
+  const progress = duration ? Math.min(100, (time / duration) * 100) : 0;
+
+  return (
+    <div className="tf-voice">
+      <audio
+        ref={audioRef}
+        src={url}
+        preload="metadata"
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => { setPlaying(false); setTime(0); }}
+        onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+        onDurationChange={(e) => setDuration(e.currentTarget.duration)}
+      />
+      <button type="button" className="tf-voice-play" onClick={toggle} aria-label={playing ? 'Pause voice message' : 'Play voice message'}>
+        {playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" style={{ marginLeft: 2 }} />}
+      </button>
+      <input
+        type="range"
+        className="tf-voice-bar"
+        min={0}
+        max={duration || 0}
+        step={0.01}
+        value={Math.min(time, duration || 0)}
+        onChange={seek}
+        aria-label="Position in voice message"
+        style={{ '--tf-voice-progress': `${progress}%` }}
+      />
+      <span className="tf-voice-time">{mmss(playing || time ? time : duration)}</span>
+    </div>
   );
 }
 
@@ -218,7 +280,7 @@ function Attachment({ msg }) {
       </>
     );
   }
-  if (type.startsWith('audio/')) return <audio src={url} controls preload="metadata" style={{ maxWidth: 260 }} />;
+  if (type.startsWith('audio/')) return <VoiceNote url={url} />;
   if (type.startsWith('video/')) return <video src={url} controls preload="metadata" style={{ maxWidth: 280, borderRadius: 10 }} />;
   const isPdf = type === 'application/pdf' || /.pdf$/i.test(msg.attachment_name || '');
   const name = msg.attachment_name;
@@ -390,7 +452,7 @@ export function foldMessage(body) {
   return { long: true, preview: `${preview}${preview.endsWith('```') ? '' : '…'}` };
 }
 
-export function MessageRow({ msg, mine, showName, senderName, quoted, quotedName, highlighted, onReply, onEdit, onDelete, onJumpTo, seenBy = null, direct = false, runStart = true, runEnd = true }) {
+export function MessageRow({ msg, mine, showName, senderName, senderTone = 'lavender', quoted, quotedName, highlighted, onReply, onEdit, onDelete, onJumpTo, seenBy = null, direct = false, runStart = true, runEnd = true }) {
   const bubbleRef = useRef(null);
   const drag = useRef(null);
   const swallowClick = useRef(false); // a swipe that began on an image/file must not also open it
@@ -418,7 +480,7 @@ export function MessageRow({ msg, mine, showName, senderName, quoted, quotedName
         try { e.currentTarget.setPointerCapture(d.pointerId); } catch { /* ignore */ }
       } else return;
     }
-    const shift = Math.max(0, Math.min(dx, 90));
+    const shift = Math.max(0, Math.min(dx / uiZoom(), 90));
     if (bubbleRef.current) bubbleRef.current.style.transform = `translateX(${shift}px)`;
     d.shift = shift;
   }
@@ -453,7 +515,6 @@ export function MessageRow({ msg, mine, showName, senderName, quoted, quotedName
       onClickCapture={(e) => { if (swallowClick.current) { e.preventDefault(); e.stopPropagation(); } }}
       onDoubleClick={(e) => { if (!e.target.closest('button, a, audio, video')) onReply(msg); }}
     >
-      {showName && <span className="tf-chat-sender" style={{ fontSize: 12, fontWeight: 600, margin: '6px 4px 2px' }}>{senderName}</span>}
       <div ref={bubbleRef} style={{ display: 'flex', alignItems: 'flex-end', gap: 4, maxWidth: '100%', minWidth: 0, flexDirection: mine ? 'row-reverse' : 'row' }}>
         <div
           className={`tf-chat-bubble ${mine ? 'is-mine' : 'is-theirs'}${runEnd ? ' is-tail' : ''}`}
@@ -462,6 +523,7 @@ export function MessageRow({ msg, mine, showName, senderName, quoted, quotedName
             whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', userSelect: 'text', minWidth: 0, maxWidth: '100%',
           }}
         >
+          {showName && <span className={`tf-chat-sender tone-${senderTone}`}>{senderName}</span>}
           {msg.reply_to_id && (
             <button
               type="button"
@@ -536,12 +598,17 @@ export function MessageMenu({ msg, mine, onReply, onEdit, onDelete, iconBtn }) {
 
   function toggle() {
     if (pos) { close(); return; }
-    const r = btnRef.current.getBoundingClientRect();
+    // Screen measurements in CSS pixels (the site is zoomed; see uiZoom.js).
+    const z = uiZoom();
+    const b = btnRef.current.getBoundingClientRect();
+    const r = { left: b.left / z, right: b.right / z, top: b.top / z, bottom: b.bottom / z };
+    const vw = window.innerWidth / z;
+    const vh = window.innerHeight / z;
     const width = 176;
     const height = 44 * (1 + (canCopy ? 1 : 0) + (canEdit ? 1 : 0) + (mine ? 1 : 0)) + 8;
-    const left = Math.max(8, Math.min(window.innerWidth - width - 8, mine ? r.right - width : r.left));
+    const left = Math.max(8, Math.min(vw - width - 8, mine ? r.right - width : r.left));
     const below = r.bottom + 6;
-    const top = below + height > window.innerHeight - 8 ? Math.max(8, r.top - height - 6) : below;
+    const top = below + height > vh - 8 ? Math.max(8, r.top - height - 6) : below;
     setPos({ top, left });
   }
 
@@ -608,7 +675,7 @@ function Modal({ title, onClose, children, width = 440 }) {
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
       style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(10,21,48,0.45)', display: 'grid', placeItems: 'center', padding: 16 }}
     >
-      <div style={{ width: '100%', maxWidth: width, maxHeight: '86vh', display: 'flex', flexDirection: 'column', background: 'var(--tf-panel)', border: '1px solid var(--tf-border)', borderRadius: 18, overflow: 'hidden' }}>
+      <div style={{ width: '100%', maxWidth: width, maxHeight: 'calc(86vh / var(--tf-zoom, 1))', display: 'flex', flexDirection: 'column', background: 'var(--tf-panel)', border: '1px solid var(--tf-border)', borderRadius: 18, overflow: 'hidden' }}>
         <div style={{ display: 'flex', alignItems: 'center', padding: '14px 16px', borderBottom: '1px solid var(--tf-border)' }}>
           <span style={{ fontSize: 16, fontWeight: 600, color: 'var(--tf-text)' }}>{title}</span>
           <button type="button" onClick={onClose} aria-label="Close" style={{ marginLeft: 'auto', border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--tf-muted)' }}><X size={18} /></button>
@@ -642,7 +709,7 @@ function MemberPicker({ people, selected, onToggle }) {
               onClick={() => onToggle(u.id)}
               style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '8px 12px', border: 'none', borderBottom: '1px solid var(--tf-border)', background: on ? 'var(--tf-pearl)' : 'transparent', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', color: 'var(--tf-text)' }}
             >
-              <Avatar name={u.full_name || u.email} size={30} />
+              <Avatar name={u.full_name || u.email} person={u} size={30} />
               <span style={{ flex: 1, minWidth: 0 }}>
                 <span style={{ display: 'block', fontSize: 14, fontWeight: 500 }}>{u.full_name || u.email}</span>
                 <span style={{ display: 'block', fontSize: 12, color: 'var(--tf-muted)' }}>{u.role}</span>
@@ -676,7 +743,7 @@ function useFitChatToViewport(el) {
       const viewportHeight = vv ? vv.height : window.innerHeight;
       const top = el.getBoundingClientRect().top + window.scrollY;
       const safeBottom = probe.getBoundingClientRect().height || 0;
-      const height = Math.max(220, Math.round(viewportHeight - top - 18 - safeBottom));
+      const height = Math.max(220, Math.round((viewportHeight - top - safeBottom) / uiZoom() - 18));
       el.style.setProperty('height', height + 'px', 'important');
     };
     const schedule = () => { window.clearTimeout(timer); timer = window.setTimeout(fit, 40); };
@@ -748,7 +815,7 @@ export default function ChatPage() {
     try { handle.setPointerCapture(e.pointerId); } catch { /* pointer already released */ }
     setResizing(true);
     const move = (ev) => {
-      const rawWidth = ev.clientX - left;
+      const rawWidth = (ev.clientX - left) / uiZoom();
       close = rawWidth < LIST_SNAP_CLOSE;
       latest = Math.min(LIST_MAX, Math.max(LIST_MIN, rawWidth));
       setListWidth(latest);
@@ -771,6 +838,7 @@ export default function ChatPage() {
     else if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); setOpen(false); }
   }, [listWidth, commitWidth, setOpen]);
   const { profile } = useAuth();
+  if (isChatDemo()) setDemoChatUser(profile);
   const meId = profile?.id;
   const orgId = profile?.org_id;
 
@@ -818,7 +886,8 @@ export default function ChatPage() {
   const bottomRef = useRef(null);
   const listRef = useRef(null);
   const stickRef = useRef(true); // true while the reader is at (or near) the bottom of the message list
-  const [showJump, setShowJump] = useState(false); // "jump to latest" button, shown once the reader has scrolled well up
+  const [showJump, setShowJump] = useState(false);
+  const [listFilter, setListFilter] = useState('all'); // conversation list: all | unread | groups // "jump to latest" button, shown once the reader has scrolled well up
   const inputRef = useRef(null);
   // The message box grows with what is typed (up to about 8 lines) and shrinks back after sending.
   useLayoutEffect(() => {
@@ -850,9 +919,9 @@ export default function ChatPage() {
 
   const loadMembers = useCallback(async () => {
     if (!orgId) return;
-    const { data } = await supabase
+    const { data } = await db()
       .from('profiles')
-      .select('id, full_name, email, role')
+      .select('*')
       .eq('org_id', orgId)
       .order('full_name', { ascending: true });
     setMembers(data || []);
@@ -861,23 +930,27 @@ export default function ChatPage() {
   const loadConversations = useCallback(async ({ ensure = false } = {}) => {
     let generalId = null;
     if (ensure) {
-      const { data, error: genErr } = await supabase.rpc('chat_ensure_general');
+      const { data, error: genErr } = await db().rpc('chat_ensure_general');
       if (genErr) throw genErr;
       generalId = data;
     }
     const [{ data: convs, error: convErr }, { data: counts }] = await Promise.all([
-      supabase
+      db()
         .from('chat_conversations')
         .select('id, type, name, last_message_at, chat_participants(user_id, role, history_from, last_read_at)')
         .order('last_message_at', { ascending: false }),
-      supabase.rpc('chat_unread_counts'),
+      db().rpc('chat_unread_counts'),
     ]);
     if (convErr) throw convErr;
-    const list = convs || [];
+    const list = Array.isArray(convs) ? convs : [];
     setConversations(list);
     const map = {};
-    (counts || []).forEach((c) => { map[c.conversation_id] = Number(c.unread); });
+    // An unexpected reply (not a list) must not surface as a code error in the chat; treat it as no unread messages.
+    (Array.isArray(counts) ? counts : []).forEach((c) => { map[c.conversation_id] = Number(c.unread); });
     setUnread(map);
+    // Opened from a face next to "Chat" in the sidebar before this page was showing.
+    const wanted = takeOpenChatRequest();
+    if (wanted && list.some((c) => c.id === wanted)) { setActiveId(wanted); setMobileThread(true); return; }
     const general = generalId || list.find((c) => c.type === 'group')?.id;
     setActiveId((cur) => {
       if (!cur) return general || null;
@@ -888,7 +961,7 @@ export default function ChatPage() {
 
   const loadMessages = useCallback(async (id) => {
     if (!id) return;
-    const { data, error: msgErr } = await supabase
+    const { data, error: msgErr } = await db()
       .from('chat_messages')
       .select(MSG_COLS)
       .eq('conversation_id', id)
@@ -903,7 +976,7 @@ export default function ChatPage() {
   const markRead = useCallback(async (id) => {
     if (!id) return;
     setUnread((u) => (u[id] ? { ...u, [id]: 0 } : u));
-    await supabase.rpc('chat_mark_read', { conv: id });
+    await db().rpc('chat_mark_read', { conv: id });
     window.dispatchEvent(new Event('taskflow:chat-read'));
   }, []);
 
@@ -926,6 +999,21 @@ export default function ChatPage() {
     })();
     return () => { cancelled = true; };
   }, [meId, loadMembers, loadConversations]);
+
+  // A face next to "Chat" in the sidebar was clicked while this page is open: go straight to that chat.
+  useEffect(() => {
+    const open = (e) => {
+      const id = e.detail?.id;
+      if (!id) return;
+      takeOpenChatRequest();
+      setActiveId(id);
+      setMobileThread(true);
+      setSearch('');
+      setText('');
+    };
+    window.addEventListener('taskflow:open-chat', open);
+    return () => window.removeEventListener('taskflow:open-chat', open);
+  }, []);
 
   // Switching conversation.
   useEffect(() => {
@@ -964,7 +1052,7 @@ export default function ChatPage() {
   // Realtime (RLS limits events to what the user may see).
   useEffect(() => {
     if (!meId || realtimeOff()) return undefined;
-    const channel = supabase
+    const channel = db()
       .channel(`taskflow:chat:${Math.random().toString(36).slice(2)}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages' }, ({ new: msg }) => onMessageInserted(msg))
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'chat_messages' }, ({ new: msg }) => {
@@ -977,7 +1065,7 @@ export default function ChatPage() {
         loadConversations().catch(() => {});
       })
       .subscribe();
-    return () => { supabase.removeChannel(channel); };
+    return () => { db().removeChannel(channel); };
   }, [meId, onMessageInserted, loadConversations]);
 
   useLiveRefresh(useCallback(() => {
@@ -1039,6 +1127,15 @@ export default function ChatPage() {
   const general = conversations.find((c) => c.type === 'group');
   const teams = conversations.filter((c) => c.type === 'team');
   const directs = conversations.filter((c) => c.type === 'direct');
+  // The filter row above the list: Unread keeps only chats with something new, Groups hides private chats.
+  const isUnreadConv = (c) => (unread[c.id] || 0) > 0;
+  const unreadConvCount = conversations.filter(isUnreadConv).length;
+  const shownGeneral = general && (listFilter !== 'unread' || isUnreadConv(general)) ? general : null;
+  // Groups and private chats share one list, newest activity first (like any messaging app).
+  const byLatest = (a, b) => String(b.last_message_at || '').localeCompare(String(a.last_message_at || ''));
+  const shownChats = [...teams, ...(listFilter === 'groups' ? [] : directs)]
+    .filter((c) => listFilter !== 'unread' || isUnreadConv(c))
+    .sort(byLatest);
   const myRole = active?.chat_participants?.find((p) => p.user_id === meId)?.role;
   const isTeamAdmin = active?.type === 'team' && myRole === 'admin';
   const messageById = useMemo(() => {
@@ -1061,7 +1158,7 @@ export default function ChatPage() {
     setMobileThread(true);
     const existing = directs.find((c) => peerIdOf(c) === userId);
     if (existing) { setActiveId(existing.id); return; }
-    const { data, error: dmErr } = await supabase.rpc('chat_get_or_create_dm', { other: userId });
+    const { data, error: dmErr } = await db().rpc('chat_get_or_create_dm', { other: userId });
     if (dmErr) { setError(dmErr.message); return; }
     setConversations((list) => (list.some((c) => c.id === data) ? list : [
       { id: data, type: 'direct', name: null, last_message_at: new Date().toISOString(),
@@ -1071,7 +1168,7 @@ export default function ChatPage() {
   }
 
   async function insertMessage(fields) {
-    const { data, error: sendErr } = await supabase
+    const { data, error: sendErr } = await db()
       .from('chat_messages')
       .insert({ conversation_id: activeId, org_id: orgId, sender_id: meId, ...fields })
       .select(MSG_COLS)
@@ -1086,7 +1183,7 @@ export default function ChatPage() {
     const { file, name } = item;
     const safe = (name || file.name || 'file').replace(/[^\w.\-]+/g, '_').slice(-80);
     const path = `${activeId}/${crypto.randomUUID()}-${safe}`;
-    const { error: upErr } = await supabase.storage.from('chat-files').upload(path, file, { contentType: file.type || undefined });
+    const { error: upErr } = await db().storage.from('chat-files').upload(path, file, { contentType: file.type || undefined });
     if (upErr) { setError(upErr.message); return false; }
     const sent = await insertMessage({
       body: caption || '', reply_to_id: replyId || null, attachment_path: path,
@@ -1108,7 +1205,7 @@ export default function ChatPage() {
       if (!body) return;
       setSending(true);
       const edited_at = new Date().toISOString();
-      const { error: updErr } = await supabase.from('chat_messages').update({ body, edited_at }).eq('id', editingId);
+      const { error: updErr } = await db().from('chat_messages').update({ body, edited_at }).eq('id', editingId);
       setSending(false);
       if (updErr) { setError(updErr.message); return; }
       setMessages((list) => list.map((m) => (m.id === editingId ? { ...m, body, edited_at } : m)));
@@ -1245,7 +1342,7 @@ export default function ChatPage() {
 
   async function removeMessage(id) {
     setMessages((list) => list.filter((m) => m.id !== id));
-    const { error: delErr } = await supabase.from('chat_messages').delete().eq('id', id);
+    const { error: delErr } = await db().from('chat_messages').delete().eq('id', id);
     if (delErr) { setError(delErr.message); loadMessages(activeId); }
   }
 
@@ -1261,7 +1358,7 @@ export default function ChatPage() {
     if (busy) return;
     setBusy(true);
     setError('');
-    const { data, error: gErr } = await supabase.rpc('chat_create_group', { p_name: groupName, p_members: groupSel });
+    const { data, error: gErr } = await db().rpc('chat_create_group', { p_name: groupName, p_members: groupSel });
     setBusy(false);
     if (gErr) { setError(gErr.message); return; }
     setShowCreate(false);
@@ -1274,7 +1371,7 @@ export default function ChatPage() {
   async function addMembers() {
     if (busy || !addSel.length) return;
     setBusy(true);
-    const { error: aErr } = await supabase.rpc('chat_add_members', { conv: activeId, p_members: addSel, p_show_history: addHistory });
+    const { error: aErr } = await db().rpc('chat_add_members', { conv: activeId, p_members: addSel, p_show_history: addHistory });
     setBusy(false);
     if (aErr) { setError(aErr.message); return; }
     setAddSel([]);
@@ -1284,7 +1381,7 @@ export default function ChatPage() {
 
   async function removeMember(userId) {
     setBusy(true);
-    const { error: rErr } = await supabase.rpc('chat_remove_member', { conv: activeId, p_user: userId });
+    const { error: rErr } = await db().rpc('chat_remove_member', { conv: activeId, p_user: userId });
     setBusy(false);
     if (rErr) { setError(rErr.message); return; }
     if (userId === meId) {
@@ -1299,7 +1396,7 @@ export default function ChatPage() {
     const val = renameVal.trim();
     if (!val || val === active?.name) return;
     setBusy(true);
-    const { error: rnErr } = await supabase.rpc('chat_rename_group', { conv: activeId, p_name: val });
+    const { error: rnErr } = await db().rpc('chat_rename_group', { conv: activeId, p_name: val });
     setBusy(false);
     if (rnErr) { setError(rnErr.message); return; }
     await loadConversations();
@@ -1342,7 +1439,7 @@ export default function ChatPage() {
   const composerDisabled = !active;
 
   return (
-    <div ref={setChatRoot} className="tf-chat" style={{ display: 'flex', height: 'calc(100vh - 150px)', minHeight: 220, overflow: 'hidden' }}>
+    <div ref={setChatRoot} className="tf-chat" style={{ display: 'flex', height: 'calc(calc(100vh / var(--tf-zoom, 1)) - 150px)', minHeight: 220, overflow: 'hidden' }}>
       <style>{`
         .tf-chat-actions { opacity: 0; transition: opacity 120ms ease; }
         .tf-chat-msg:hover .tf-chat-actions, .tf-chat-msg:focus-within .tf-chat-actions { opacity: 1; }
@@ -1394,6 +1491,27 @@ export default function ChatPage() {
           </div>
         </div>
 
+        {!search.trim() && (
+          <div className="tf-chat-filters" role="tablist" aria-label="Show conversations">
+            {[
+              ['all', 'All', 0],
+              ['unread', 'Unread', unreadConvCount],
+              ['groups', 'Groups', 0],
+            ].map(([key, label, count]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={listFilter === key}
+                className={`tf-chat-filter${listFilter === key ? ' is-active' : ''}`}
+                onClick={() => setListFilter(key)}
+              >
+                {label}
+                {count > 0 && <span>{count > 99 ? '99+' : count}</span>}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="tf-chat-list-body" style={{ flex: 1, overflowY: 'auto' }}>
           {search.trim() ? (
             <>
@@ -1401,7 +1519,7 @@ export default function ChatPage() {
               {people.length === 0 && <div className="tf-chat-hint">No one matches “{search.trim()}”.</div>}
               {people.map((u) => (
                 <button key={u.id} type="button" className={rowClass(false)} onClick={() => openDm(u.id)}>
-                  <Avatar name={u.full_name || u.email} />
+                  <Avatar name={u.full_name || u.email} person={u} />
                   <span className="tf-chat-row-text">
                     <span className="tf-chat-row-name">{u.full_name || u.email}</span>
                     <span className="tf-chat-row-sub">Start a private chat</span>
@@ -1412,30 +1530,29 @@ export default function ChatPage() {
             </>
           ) : (
             <>
-              {general && (
+              {listFilter === 'unread' && !shownGeneral && shownChats.length === 0 && (
+                <div className="tf-chat-hint">You’re all caught up. No unread messages.</div>
+              )}
+              {shownGeneral && (
                 <>
                   <div className="tf-chat-section">Everyone</div>
-                  {convRow(general, { title: general.name || 'General', sub: 'The whole workspace', avatar: <Avatar group /> })}
+                  {convRow(shownGeneral, { title: shownGeneral.name || 'General', sub: 'The whole workspace', avatar: <Avatar group /> })}
                 </>
               )}
-              <div className="tf-chat-section">Groups{teams.length > 0 && <span>{teams.length}</span>}</div>
-              {teams.length === 0 && (
+              {(listFilter !== 'unread' || shownChats.length > 0) && (
+                <div className="tf-chat-section">{listFilter === 'groups' ? 'Groups' : 'Chats'}{shownChats.length > 0 && <span>{shownChats.length}</span>}</div>
+              )}
+              {listFilter === 'all' && shownChats.length === 0 && (
                 <div className="tf-chat-hint">
-                  Use <b>New group</b> to chat with a few chosen people.
+                  Search for someone above, type <b>/name</b> in any chat, or use <b>New group</b>, to start a conversation.
                 </div>
               )}
-              {teams.map((c) => convRow(c, {
-                title: c.name,
-                sub: `${c.chat_participants?.length || 0} members`,
-                avatar: <Avatar team />,
-              }))}
-              <div className="tf-chat-section">Private chats{directs.length > 0 && <span>{directs.length}</span>}</div>
-              {directs.length === 0 && (
-                <div className="tf-chat-hint">
-                  Search for someone above, or type <b>/name</b> in any chat, to start a private conversation.
-                </div>
+              {listFilter === 'groups' && shownChats.length === 0 && (
+                <div className="tf-chat-hint">Use <b>New group</b> to chat with a few chosen people.</div>
               )}
-              {directs.map((c) => convRow(c, { title: titleOf(c), sub: 'Private', avatar: <Avatar name={titleOf(c)} /> }))}
+              {shownChats.map((c) => (c.type === 'team'
+                ? convRow(c, { title: c.name, sub: membersLabel(c.chat_participants?.length || 0), avatar: <Avatar team /> })
+                : convRow(c, { title: titleOf(c), sub: 'Private', avatar: <Avatar name={titleOf(c)} person={memberById[peerIdOf(c)] || peerIdOf(c)} /> })))}
             </>
           )}
         </div>
@@ -1490,13 +1607,13 @@ export default function ChatPage() {
           <button type="button" className="tf-chat-tool" aria-label="Back to chats" onClick={closeMobileThread} style={{ display: showList || isWide ? 'none' : undefined }}>
             <ArrowLeft size={18} />
           </button>
-          {active && <Avatar name={titleOf(active)} size={38} group={active.type === 'group'} team={active.type === 'team'} />}
+          {active && <Avatar name={titleOf(active)} person={memberById[peerIdOf(active)] || peerIdOf(active)} size={38} group={active.type === 'group'} team={active.type === 'team'} />}
           <div style={{ minWidth: 0, flex: 1 }}>
             <div className="tf-chat-head-title">{active ? titleOf(active) : ''}</div>
             <div className="tf-chat-head-sub">
               {active?.type === 'direct' && <><Lock size={11} aria-hidden="true" /> Private · only you two can see this</>}
               {active?.type === 'group' && 'Everyone in your workspace'}
-              {active?.type === 'team' && `${active.chat_participants?.length || 0} members`}
+              {active?.type === 'team' && membersLabel(active.chat_participants?.length || 0)}
             </div>
           </div>
           {active?.type === 'team' && (
@@ -1563,6 +1680,7 @@ export default function ChatPage() {
                   mine={mine}
                   showName={!mine && active?.type !== 'direct' && runStart}
                   senderName={nameOf(m.sender_id)}
+                  senderTone={personTone(memberById[m.sender_id] || m.sender_id)}
                   quoted={quoted}
                   quotedName={quoted ? (quoted.sender_id === meId ? 'You' : nameOf(quoted.sender_id)) : ''}
                   highlighted={highlightId === m.id}
@@ -1665,7 +1783,7 @@ export default function ChatPage() {
               <div style={{ fontSize: 11, color: 'var(--tf-muted)', padding: '4px 8px' }}>Start a private chat with…</div>
               {slashMatches.map((u) => (
                 <button key={u.id} type="button" className={rowClass(false)} onClick={() => openDm(u.id)}>
-                  <Avatar name={u.full_name || u.email} size={28} />
+                  <Avatar name={u.full_name || u.email} person={u} size={28} />
                   <span className="tf-chat-row-name">{u.full_name || u.email}</span>
                 </button>
               ))}
@@ -1762,7 +1880,7 @@ export default function ChatPage() {
           <div style={{ border: '1px solid var(--tf-border)', borderRadius: 12, marginBottom: 16 }}>
             {active.chat_participants.map((p) => (
               <div key={p.user_id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', borderBottom: '1px solid var(--tf-border)' }}>
-                <Avatar name={nameOf(p.user_id)} size={30} />
+                <Avatar name={nameOf(p.user_id)} person={memberById[p.user_id] || p.user_id} size={30} />
                 <span style={{ flex: 1, minWidth: 0, fontSize: 14, color: 'var(--tf-text)' }}>
                   {nameOf(p.user_id)}{p.user_id === meId && ' (you)'}
                   {p.history_from && <span style={{ display: 'block', fontSize: 11, color: 'var(--tf-muted)' }}>Joined {timeLabel(p.history_from)} · earlier history hidden</span>}

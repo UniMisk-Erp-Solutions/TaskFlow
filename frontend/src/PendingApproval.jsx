@@ -33,14 +33,14 @@ export default function PendingApproval() {
   }, [profile?.status, navigate]);
 
   return (
-    <div style={{ minHeight: '100vh', background: 'var(--tf-page)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 24, gap: 18 }}>
+    <div style={{ minHeight: 'calc(100vh / var(--tf-zoom, 1))', background: 'var(--tf-page)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 24, gap: 18 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <img src="/logo-mark.png" alt="" width={30} height={30} style={{ width: 30, height: 30, borderRadius: 8 }} />
         <span style={{ fontSize: 19, fontWeight: 600, color: 'var(--tf-text)' }}>TaskFlow</span>
       </div>
 
       <div style={{ width: '100%', maxWidth: 460, background: 'var(--tf-panel)', border: '1px solid var(--tf-border)', borderRadius: 16, padding: 28, textAlign: 'center' }}>
-        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14, color: rejected ? '#dc2626' : 'var(--color-primary)' }}>
+        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14, color: rejected ? '#ef4444' : 'var(--color-primary)' }}>
           {rejected ? <XCircle size={40} strokeWidth={1.6} /> : <Clock size={40} strokeWidth={1.6} />}
         </div>
 

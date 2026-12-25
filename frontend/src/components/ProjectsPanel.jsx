@@ -215,7 +215,7 @@ export default function ProjectsPanel({
             Projects
           </div>
           <div style={{ fontSize: 13, color: 'var(--tf-muted)', marginTop: 6, lineHeight: 1.47 }}>
-            Open a project — task and meeting lists match the Overview table layout (sort columns, inline status).
+            Open a project to see its progress, tasks and meetings.
           </div>
         </div>
         {canCreate && (

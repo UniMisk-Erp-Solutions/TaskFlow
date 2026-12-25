@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { uiZoom } from '../uiZoom';
 import { CalendarDays, Clock3, Filter, FolderKanban, GripVertical, Search, UserRound } from 'lucide-react';
 import { formatDate } from '../lib/dateFormat';
 import { KANBAN_COLUMNS, compareKanbanTasks, kanbanColumnForTask, priorityColor } from '../lib/kanban';
@@ -511,7 +512,8 @@ export default function KanbanBoard({
         const { width, height } = runtime.previewSize;
         const previewX = runtime.x + width + 24 > window.innerWidth ? runtime.x - width - 14 : runtime.x + 14;
         const previewY = runtime.y + height + 24 > window.innerHeight ? runtime.y - height - 14 : runtime.y + 14;
-        dragPreviewRef.current.style.transform = `translate3d(${previewX}px, ${previewY}px, 0)`;
+        const z = uiZoom(); // screen pixels to CSS pixels (see uiZoom.js)
+        dragPreviewRef.current.style.transform = `translate3d(${previewX / z}px, ${previewY / z}px, 0)`;
       }
       const target = document.elementFromPoint(runtime.x, runtime.y);
       const targetPosition = getDropTarget({ clientX: runtime.x, clientY: runtime.y }, target);
@@ -729,7 +731,7 @@ export default function KanbanBoard({
           className="kanban-drag-preview"
           data-priority={dragPreview.task.priority || 'medium'}
           style={{
-            width: `min(${dragPreview.width}px, calc(100vw - 32px))`,
+            width: `min(${dragPreview.width}px, calc(calc(100vw / var(--tf-zoom, 1)) - 32px))`,
             '--kanban-priority': priorityColor(dragPreview.task.priority),
             transform: `translate3d(${(dragRuntimeRef.current?.x ?? 0) + 14}px, ${(dragRuntimeRef.current?.y ?? 0) + 14}px, 0)`,
           }}

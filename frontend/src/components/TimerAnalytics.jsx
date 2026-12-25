@@ -1,31 +1,23 @@
 import React, { useMemo, useState } from 'react';
-import { Activity, ChevronDown, Clock3, ListChecks, Users } from 'lucide-react';
+import { Activity, ChevronDown, Clock3, ListChecks, Search, Users } from 'lucide-react';
 import { elapsedSecondsForSession } from '../lib/taskTimer';
 import Pagination, { usePagination } from './Pagination';
+import { buildTimerDemo, isTimerDemo } from './timerDemoData';
 
-// One unit for the whole page, always whole numbers.
-//  Hours: "193h 53m"     Days: "8d 1h" (a day is 24 h; under a day it reads "9h 21m")
-const UnitContext = React.createContext('hour');
+// Whole numbers, biggest units first: "42m", "9h 21m", and from 24 hours on "16d 12h" (a day is 24 h).
+// The Days / Hours switch only groups the "Over time" chart; it doesn't change how durations read.
+export function formatDuration(seconds) {
+  const minutesTotal = Math.floor(Math.max(0, Math.round(seconds || 0)) / 60);
+  const days = Math.floor(minutesTotal / 1440);
+  const hours = Math.floor((minutesTotal % 1440) / 60);
+  const minutes = minutesTotal % 60;
+  if (days) return hours ? `${days}d ${hours}h` : `${days}d`;
+  if (hours) return minutes ? `${hours}h ${minutes}m` : `${hours}h`;
+  return `${minutes}m`;
+}
 
-function useDuration(override) {
-  const contextUnit = React.useContext(UnitContext);
-  const unit = override || contextUnit;
-  return (seconds) => {
-    const total = Math.max(0, Math.round(seconds || 0));
-    const minutesTotal = Math.floor(total / 60);
-    if (unit === 'day') {
-      const days = Math.floor(minutesTotal / 1440);
-      const hours = Math.floor((minutesTotal % 1440) / 60);
-      const minutes = minutesTotal % 60;
-      if (days) return hours ? `${days}d ${hours}h` : `${days}d`;
-      if (hours) return minutes ? `${hours}h ${minutes}m` : `${hours}h`;
-      return `${minutes}m`;
-    }
-    const hours = Math.floor(minutesTotal / 60);
-    const minutes = minutesTotal % 60;
-    if (hours) return minutes ? `${hours}h ${minutes}m` : `${hours}h`;
-    return `${minutes}m`;
-  };
+function useDuration() {
+  return formatDuration;
 }
 
 const PERIODS = [
@@ -35,9 +27,9 @@ const PERIODS = [
 ];
 
 const CHART_VIEWS = [
-  { key: 'task', label: 'By task' },
+  { key: 'project', label: 'By project' },
   { key: 'time', label: 'Over time' },
-  { key: 'person', label: 'By person', adminOnly: true },
+  { key: 'person', label: 'By person', teamOnly: true },
 ];
 
 const DAY_MS = 86_400_000;
@@ -218,6 +210,322 @@ function formatWhen(value) {
   return new Date(ms).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
+/** One bar row that can open to show more rows under it. */
+function useToggleSet() {
+  const [set, setSet] = useState(() => new Set());
+  const toggle = (key) => setSet((current) => {
+    const next = new Set(current);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
+  return [set, toggle];
+}
+
+// How much of "Time by project" shows before expanding: projects, then tasks or people inside one, then the chips under a task.
+const PROJECT_LIMIT = 5;
+const ITEM_LIMIT = 5;
+const CHIP_LIMIT = 3;
+// One colour per project, in rank order, from the theme palette (black, lime, then the pastel tints; set in index.css so
+// the dark theme can swap them). "No project" and "Other" are always the neutral grey.
+const PROJECT_TONES = [0, 1, 2, 3, 4, 5, 6].map((i) => `var(--tp-tone-${i})`);
+const NO_PROJECT_TONE = 'var(--tp-tone-none)';
+const toneOf = (project, index) => (project.id === 'none' ? NO_PROJECT_TONE : PROJECT_TONES[index % PROJECT_TONES.length]);
+const share = (seconds, total) => (total ? Math.round((seconds / total) * 100) : 0);
+const shareLabel = (seconds, total) => { const pct = share(seconds, total); return pct < 1 && seconds > 0 ? '<1%' : `${pct}%`; };
+const initial = (label) => String(label || '?').trim().charAt(0).toUpperCase() || '?';
+
+/** "Show 3 more tasks" / "Show fewer" under a list that is longer than its limit. */
+function MoreToggle({ hidden, open, onToggle, noun }) {
+  if (hidden <= 0 && !open) return null;
+  return (
+    <button type="button" className="tp-more" aria-expanded={open} onClick={onToggle}>
+      {open ? 'Show fewer' : `Show ${hidden} more ${noun}`}
+      <ChevronDown size={14} aria-hidden="true" style={{ transform: open ? 'rotate(180deg)' : 'none' }} />
+    </button>
+  );
+}
+
+/** Who worked on a task (or which tasks a person worked on), as small chips: the top 3, then "+2". */
+function Chips({ items }) {
+  const fmt = useDuration();
+  const [all, setAll] = useState(false);
+  const shown = all ? items : items.slice(0, CHIP_LIMIT);
+  return (
+    <div className="tp-chips">
+      {shown.map((item) => (
+        <span className="tp-chip" key={item.id}><b>{item.label}</b>{fmt(item.seconds)}</span>
+      ))}
+      {items.length > CHIP_LIMIT && (
+        <button type="button" className="tp-chip is-more" onClick={() => setAll((v) => !v)}>{all ? 'Fewer' : `+${items.length - CHIP_LIMIT}`}</button>
+      )}
+    </div>
+  );
+}
+
+/** Up to 3 initials of the people on a task, then "+N". */
+function Faces({ people, tone }) {
+  if (!people?.length) return null;
+  return (
+    <span className="tp-faces" aria-hidden="true">
+      {people.slice(0, 3).map((p) => <span key={p.id} className="tp-face" style={{ '--tone': tone }}>{initial(p.label)}</span>)}
+      {people.length > 3 && <span className="tp-face is-more">+{people.length - 3}</span>}
+    </span>
+  );
+}
+
+/** Inside an open project: its top tasks (or people), each with a bar in the project's colour. */
+function ProjectItems({ project, tone, showPeople }) {
+  const fmt = useDuration();
+  const [mode, setMode] = useState('task');
+  const [all, setAll] = useState(false);
+  const [openItems, toggleItem] = useToggleSet();
+  const byTask = !showPeople || mode === 'task';
+  const items = byTask ? project.tasks : project.people;
+  const shown = all ? items : items.slice(0, ITEM_LIMIT);
+  const max = Math.max(1, ...items.map((x) => x.seconds));
+  return (
+    <div className="tp-body">
+      {showPeople && (
+        <div className="timer-segmented tp-mode" role="group" aria-label={`Show ${project.name} by`}>
+          {[['task', 'By task'], ['person', 'By person']].map(([key, label]) => (
+            <button type="button" key={key} className={mode === key ? 'is-active' : ''} aria-pressed={mode === key} onClick={() => { setMode(key); setAll(false); }}>{label}</button>
+          ))}
+        </div>
+      )}
+      <ul className="tp-items">
+        {shown.map((item) => {
+          const children = byTask ? item.people : item.tasks;
+          const canOpen = showPeople && children?.length > 0;
+          const open = openItems.has(item.id);
+          const inner = (
+            <>
+              <span className="tp-item-name">
+                {canOpen && <ChevronDown size={13} className="tp-chev" aria-hidden="true" />}
+                <span>{item.label}</span>
+              </span>
+              <span className="tp-item-bar"><span style={{ width: `${Math.max(3, (item.seconds / max) * 100)}%`, background: tone }} /></span>
+              {byTask && showPeople ? <Faces people={item.people} tone={tone} /> : <span className="tp-item-sub">{children?.length ? `${children.length} task${children.length === 1 ? '' : 's'}` : ''}</span>}
+              <span className="tp-item-time">{fmt(item.seconds)}</span>
+            </>
+          );
+          return (
+            <li key={item.id} className={`tp-item${open ? ' is-open' : ''}`}>
+              {canOpen
+                ? <button type="button" className="tp-item-row" aria-expanded={open} onClick={() => toggleItem(item.id)} title={`${item.label}: ${fmt(item.seconds)}`}>{inner}</button>
+                : <div className="tp-item-row" title={`${item.label}: ${fmt(item.seconds)}`}>{inner}</div>}
+              {open && <Chips items={children} />}
+            </li>
+          );
+        })}
+      </ul>
+      <MoreToggle hidden={items.length - ITEM_LIMIT} open={all} onToggle={() => setAll((v) => !v)} noun={byTask ? 'tasks' : 'people'} />
+    </div>
+  );
+}
+
+/**
+ * Time by project: one bar on top shows each project's share of all tracked time, then the top projects as ranked rows.
+ * Opening a project shows its top tasks or people; opening a task shows who worked on it as chips (one level, no deeper).
+ */
+function ProjectBreakdown({ projects, showPeople }) {
+  const fmt = useDuration();
+  const [openProjects, toggleProject] = useToggleSet();
+  const [all, setAll] = useState(false);
+  const total = projects.reduce((sum, p) => sum + p.seconds, 0);
+  const max = Math.max(1, ...projects.map((p) => p.seconds));
+  const toned = projects.map((project, index) => ({ ...project, tone: toneOf(project, index) }));
+  const shown = all ? toned : toned.slice(0, PROJECT_LIMIT);
+  // The share bar: the top projects, and everything else as one grey "Other" piece.
+  const segments = toned.slice(0, PROJECT_LIMIT);
+  const otherSeconds = toned.slice(PROJECT_LIMIT).reduce((sum, p) => sum + p.seconds, 0);
+  return (
+    <div className="tp">
+      <div className="tp-share">
+        <div className="tp-share-bar" role="img" aria-label={`Share of ${fmt(total)}: ${segments.map((p) => `${p.name} ${shareLabel(p.seconds, total)}`).join(', ')}${otherSeconds ? `, other ${shareLabel(otherSeconds, total)}` : ''}`}>
+          {segments.map((p) => <span key={p.id} style={{ flexGrow: p.seconds, background: p.tone }} title={`${p.name}: ${fmt(p.seconds)} (${shareLabel(p.seconds, total)})`} />)}
+          {otherSeconds > 0 && <span style={{ flexGrow: otherSeconds, background: NO_PROJECT_TONE }} title={`Other: ${fmt(otherSeconds)}`} />}
+        </div>
+        <div className="tp-legend">
+          <strong>{fmt(total)} <small>in total</small></strong>
+          {segments.map((p) => <span key={p.id}><i style={{ background: p.tone }} />{p.name}<b>{shareLabel(p.seconds, total)}</b></span>)}
+          {otherSeconds > 0 && <span><i style={{ background: NO_PROJECT_TONE }} />Other<b>{shareLabel(otherSeconds, total)}</b></span>}
+        </div>
+      </div>
+
+      <ul className="tp-list">
+        {shown.map((project) => {
+          const open = openProjects.has(project.id);
+          const sub = `${project.tasks.length} task${project.tasks.length === 1 ? '' : 's'}${showPeople ? ` · ${project.people.length} ${project.people.length === 1 ? 'person' : 'people'}` : ''}`;
+          return (
+            <li key={project.id} className={`tp-row${open ? ' is-open' : ''}${project.tone === PROJECT_TONES[0] ? ' is-tone-0' : ''}`} style={{ '--tone': project.tone }}>
+              <button type="button" className="tp-row-head" aria-expanded={open} onClick={() => toggleProject(project.id)}>
+                <span className="tp-dot" aria-hidden="true" />
+                <span className="tp-name"><strong title={project.name}>{project.name}</strong><small>{sub}</small></span>
+                <span className="tp-share-pct">{shareLabel(project.seconds, total)}</span>
+                <span className="tp-time">{fmt(project.seconds)}</span>
+                <ChevronDown size={16} className="tp-chev" aria-hidden="true" />
+                <span className="tp-bar" aria-hidden="true"><span style={{ width: `${Math.max(2, (project.seconds / max) * 100)}%` }} /></span>
+              </button>
+              {open && <ProjectItems project={project} tone={project.tone} showPeople={showPeople} />}
+            </li>
+          );
+        })}
+      </ul>
+      <MoreToggle hidden={projects.length - PROJECT_LIMIT} open={all} onToggle={() => setAll((v) => !v)} noun={projects.length - PROJECT_LIMIT === 1 ? 'project' : 'projects'} />
+    </div>
+  );
+}
+
+/** One line per person: how much they tracked, on how many tasks, what is running, and when they last worked. */
+// Long people lists show this many before "Show all".
+const VISIBLE_LIMIT = 8;
+const matches = (text, query) => String(text || '').toLowerCase().includes(query);
+
+/** Search box, filter chips (with counts) and a sort menu above a list of people. */
+function ListTools({ label, query, onQuery, placeholder, filters, filter, onFilter, sorts, sort, onSort }) {
+  return (
+    <div className="timer-list-tools">
+      <label className="timer-search">
+        <Search size={15} aria-hidden="true" />
+        <input type="search" value={query} onChange={(event) => onQuery(event.target.value)} placeholder={placeholder} aria-label={placeholder} />
+      </label>
+      <div className="timer-filter-bar" role="group" aria-label={`Filter ${label}`}>
+        {filters.map((item) => (
+          <button type="button" key={item.key} className={`timer-filter-btn${filter === item.key ? ' is-active' : ''}`} aria-pressed={filter === item.key} onClick={() => onFilter(item.key)}>
+            {item.label}<span>{item.total}</span>
+          </button>
+        ))}
+      </div>
+      <label className="timer-person-select timer-sort">
+        <span>Sort</span>
+        <select value={sort} onChange={(event) => onSort(event.target.value)}>
+          {sorts.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+        </select>
+      </label>
+    </div>
+  );
+}
+
+/** "Showing 8 of 21 · Show all 21" under a list that is longer than VISIBLE_LIMIT. */
+function ShowMore({ total, expanded, onToggle, noun }) {
+  if (total <= VISIBLE_LIMIT) return null;
+  return (
+    <div className="timer-show-more">
+      <span>{expanded ? `All ${total} ${noun}` : `Showing ${VISIBLE_LIMIT} of ${total} ${noun}`}</span>
+      <button type="button" className="timer-ghost-btn" aria-expanded={expanded} onClick={onToggle}>
+        {expanded ? 'Show fewer' : `Show all ${total}`}
+        <ChevronDown size={14} aria-hidden="true" style={{ transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />
+      </button>
+    </div>
+  );
+}
+
+const GLANCE_FILTERS = [
+  { key: 'all', label: 'All', test: () => true },
+  { key: 'running', label: 'Running now', test: (row) => row.running > 0 },
+  { key: 'tracked', label: 'Tracked time', test: (row) => row.seconds > 0 },
+  { key: 'idle', label: 'No time yet', test: (row) => !row.seconds },
+];
+const GLANCE_SORTS = [
+  { key: 'time', label: 'Most time', compare: (a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name) },
+  { key: 'recent', label: 'Last worked', compare: (a, b) => String(b.lastWorked || '').localeCompare(String(a.lastWorked || '')) || a.name.localeCompare(b.name) },
+  { key: 'name', label: 'Name', compare: (a, b) => a.name.localeCompare(b.name) },
+];
+
+/** Everyone / your team at a glance: the summary table with search, filters, sort and the first 8 rows. */
+function TeamGlance({ rows, meId }) {
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [sort, setSort] = useState('time');
+  const [expanded, setExpanded] = useState(false);
+  const q = query.trim().toLowerCase();
+  const searched = rows.filter((row) => !q || matches(row.name, q));
+  const filters = GLANCE_FILTERS.map((item) => ({ ...item, total: searched.filter(item.test).length }));
+  const test = GLANCE_FILTERS.find((item) => item.key === filter)?.test || (() => true);
+  const list = searched.filter(test).sort(GLANCE_SORTS.find((item) => item.key === sort)?.compare);
+  const shown = expanded ? list : list.slice(0, VISIBLE_LIMIT);
+  return (
+    <>
+      <ListTools label="people" query={query} onQuery={setQuery} placeholder="Search people" filters={filters} filter={filter} onFilter={setFilter} sorts={GLANCE_SORTS} sort={sort} onSort={setSort} />
+      {list.length ? <TeamSummary rows={shown} meId={meId} /> : <div className="timer-empty">No one matches these filters.</div>}
+      <ShowMore total={list.length} expanded={expanded} onToggle={() => setExpanded((value) => !value)} noun="people" />
+    </>
+  );
+}
+
+const CARD_FILTERS = [
+  { key: 'all', label: 'All', test: () => true },
+  { key: 'running', label: 'Running now', test: (card) => card.rows.some((row) => row.active) },
+  { key: 'progress', label: 'In progress', test: (card) => card.rows.some((row) => row.group.rank === 0) },
+  { key: 'review', label: 'In review', test: (card) => card.rows.some((row) => row.group.rank === 2) },
+  { key: 'done', label: 'Completed', test: (card) => card.rows.some((row) => row.group.rank === 3) },
+];
+const cardName = (card) => String(card.person.full_name || card.person.email || '');
+const cardSeconds = (card) => card.rows.reduce((sum, row) => sum + row.seconds, 0);
+const CARD_SORTS = [
+  { key: 'name', label: 'Name', compare: (a, b) => cardName(a).localeCompare(cardName(b)) },
+  { key: 'time', label: 'Most time', compare: (a, b) => cardSeconds(b) - cardSeconds(a) || cardName(a).localeCompare(cardName(b)) },
+  { key: 'tasks', label: 'Most tasks', compare: (a, b) => b.rows.length - a.rows.length || cardName(a).localeCompare(cardName(b)) },
+];
+
+/** Team task time: one card per person, with search (people and task titles), filters, sort and the first 8 cards. */
+function TeamTaskCards({ cards, renderCard }) {
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [sort, setSort] = useState('name');
+  const [expanded, setExpanded] = useState(false);
+  const q = query.trim().toLowerCase();
+  const searched = cards.filter((card) => !q || matches(cardName(card), q) || card.rows.some((row) => matches(row.task?.title, q)));
+  const filters = CARD_FILTERS.map((item) => ({ ...item, total: searched.filter(item.test).length }));
+  const test = CARD_FILTERS.find((item) => item.key === filter)?.test || (() => true);
+  const list = searched.filter(test).sort(CARD_SORTS.find((item) => item.key === sort)?.compare);
+  const shown = expanded ? list : list.slice(0, VISIBLE_LIMIT);
+  return (
+    <>
+      <ListTools label="people and tasks" query={query} onQuery={setQuery} placeholder="Search people or tasks" filters={filters} filter={filter} onFilter={setFilter} sorts={CARD_SORTS} sort={sort} onSort={setSort} />
+      {list.length ? <div className="timer-person-grid">{shown.map(renderCard)}</div> : <div className="timer-empty">No one matches these filters.</div>}
+      <ShowMore total={list.length} expanded={expanded} onToggle={() => setExpanded((value) => !value)} noun="people" />
+    </>
+  );
+}
+
+function TeamSummary({ rows, meId }) {
+  const fmt = useDuration();
+  return (
+    <div className="timer-team-table-wrap">
+      <table className="timer-team-table">
+        <thead>
+          <tr>
+            <th scope="col">Person</th>
+            <th scope="col" className="is-num">Time tracked</th>
+            <th scope="col" className="is-num">Tasks worked on</th>
+            <th scope="col" className="is-num">Sessions</th>
+            <th scope="col" className="is-num">Avg / completed task</th>
+            <th scope="col">Now</th>
+            <th scope="col">Last worked</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.id}>
+              <th scope="row">
+                <span className="timer-person-avatar is-small" aria-hidden="true">{row.name.trim().charAt(0).toUpperCase() || '?'}</span>
+                <span>{row.name}{row.id === meId && <small> (you)</small>}</span>
+              </th>
+              <td className="is-num"><strong>{fmt(row.seconds)}</strong></td>
+              <td className="is-num">{row.tasks}</td>
+              <td className="is-num">{row.sessions}</td>
+              <td className="is-num">{row.average ? fmt(row.average) : '—'}</td>
+              <td>{row.running ? <span className="timer-chip is-running">Running · {row.running}</span> : <span className="timer-muted">—</span>}</td>
+              <td>{row.lastWorked ? formatWhen(row.lastWorked) : <span className="timer-muted">—</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function PersonCard({ person, rows, averageSeconds, defaultOpen, showPerson, expandCommand }) {
   const fmt = useDuration();
   const [open, setOpen] = useState(defaultOpen);
@@ -327,13 +635,25 @@ function PersonCard({ person, rows, averageSeconds, defaultOpen, showPerson, exp
   );
 }
 
-export default function TimerAnalytics({ tasks = [], sessions: allSessions = [], people = [], directoryProfiles = [], profile, isAdmin, loading, error }) {
+/** With ?demo-timer in the URL the page shows 100 sample tasks and their sessions instead of the real ones. */
+export default function TimerAnalytics(props) {
+  const demo = useMemo(() => (isTimerDemo() ? buildTimerDemo(props.profile || {}) : null), [props.profile]);
+  if (!demo) return <TimerAnalyticsView {...props} />;
+  // In the demo a manager's team is everyone in the sample.
+  const teamIds = props.isManager ? demo.people.map((p) => p.id).filter((id) => id !== props.profile?.id && id !== 'tm-me') : props.teamIds;
+  return <TimerAnalyticsView {...props} teamIds={teamIds} tasks={demo.tasks} sessions={demo.sessions} people={demo.people} directoryProfiles={demo.people} loading={false} error="" demo />;
+}
+
+function TimerAnalyticsView({ tasks = [], sessions: allSessions = [], people = [], directoryProfiles = [], profile, isAdmin, teamIds = [], loading, error, demo = false }) {
   const [now, setNow] = useState(Date.now());
   const [period, setPeriod] = useState('all');
   const [personFilter, setPersonFilter] = useState('all');
-  const [chartView, setChartView] = useState('task');
+  const [chartView, setChartView] = useState('project');
+  // Admins see everyone; a manager sees themselves and the people in their teams; an employee sees only themselves.
+  const seesTeam = isAdmin || teamIds.length > 0;
+  const allowedIds = useMemo(() => (isAdmin ? null : new Set([profile?.id, ...teamIds].filter(Boolean))), [isAdmin, profile?.id, teamIds]);
   const [granularity, setGranularity] = useState('hour');
-  const fmt = useDuration(granularity);
+  const fmt = useDuration();
   const [expandCommand, setExpandCommand] = useState({ version: 0, open: false });
   React.useEffect(() => {
     const interval = window.setInterval(() => setNow(Date.now()), 1000);
@@ -347,23 +667,25 @@ export default function TimerAnalytics({ tasks = [], sessions: allSessions = [],
       ...tasks.flatMap((task) => task.assignee_ids?.length ? task.assignee_ids : task.assignee_id ? [task.assignee_id] : []),
       ...allSessions.map((session) => session.user_id),
     ]);
-    return [...ids].map((id) => ({ id, name: byId.get(id)?.full_name || byId.get(id)?.email || `Unlinked member · ${String(id).slice(0, 8)}` }))
+    return [...ids].filter((id) => !allowedIds || allowedIds.has(id))
+      .map((id) => ({ id, name: byId.get(id)?.full_name || byId.get(id)?.email || `Unlinked member · ${String(id).slice(0, 8)}` }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [tasks, allSessions, people, directoryProfiles]);
+  }, [tasks, allSessions, people, directoryProfiles, allowedIds]);
 
   // Sessions limited to the chosen person and clipped to the chosen period, so every
   // number below (cards, chart, per-person table) stays consistent with the filters.
   const sessions = useMemo(() => {
     const rangeStart = periodStart(period, now);
     return allSessions.flatMap((session) => {
-      if (isAdmin && personFilter !== 'all' && session.user_id !== personFilter) return [];
+      if (allowedIds && !allowedIds.has(session.user_id)) return [];
+      if (seesTeam && personFilter !== 'all' && session.user_id !== personFilter) return [];
       if (rangeStart === null) return [session];
       const start = Date.parse(session.started_at || '');
       const end = session.ended_at ? Date.parse(session.ended_at) : now;
       if (!Number.isFinite(start) || end <= rangeStart) return [];
       return [{ ...session, started_at: new Date(Math.max(start, rangeStart)).toISOString() }];
     });
-  }, [allSessions, period, personFilter, isAdmin, now]);
+  }, [allSessions, period, personFilter, seesTeam, allowedIds, now]);
 
   const analytics = useMemo(() => {
     const personById = new Map(directoryProfiles.map((person) => [person.id, person]));
@@ -387,8 +709,8 @@ export default function TimerAnalytics({ tasks = [], sessions: allSessions = [],
     const taskRows = tasks.map((task) => ({ ...task, seconds: totals.get(task.id) || 0 }))
       .sort((a, b) => b.seconds - a.seconds || String(a.title).localeCompare(String(b.title)));
     const personTaskRows = [];
-    let personIds = isAdmin ? personOptions.map((option) => option.id) : profile?.id ? [profile.id] : [];
-    if (isAdmin && personFilter !== 'all') personIds = personIds.filter((id) => id === personFilter);
+    let personIds = seesTeam ? personOptions.map((option) => option.id) : profile?.id ? [profile.id] : [];
+    if (seesTeam && personFilter !== 'all') personIds = personIds.filter((id) => id === personFilter);
     for (const personId of personIds) {
       const assigned = tasks.filter((task) =>
         (task.assignee_ids?.length ? task.assignee_ids : task.assignee_id ? [task.assignee_id] : []).includes(personId)
@@ -464,25 +786,81 @@ export default function TimerAnalytics({ tasks = [], sessions: allSessions = [],
       .map((option) => ({ id: option.id, label: option.name, seconds: totalByPerson.get(option.id) || 0 }))
       .filter((row) => row.seconds > 0)
       .sort((a, b) => b.seconds - a.seconds);
-    return { totalSeconds, activeCount, taskRows, peopleCards, personBars };
-  }, [tasks, sessions, allSessions, people, directoryProfiles, profile, isAdmin, now, period, personFilter, personOptions]);
+    // Time by project, with each project's split by task and by person (and each task by person, each person by task).
+    const nameOf = (id) => personById.get(id)?.full_name || personById.get(id)?.email || (id === profile?.id ? 'You' : `Unlinked member · ${String(id).slice(0, 8)}`);
+    const taskById = new Map(tasks.map((task) => [task.id, task]));
+    const projectMap = new Map();
+    totalByPersonTask.forEach((seconds, key) => {
+      if (!seconds) return;
+      const [taskId, personId] = key.split(':');
+      const task = taskById.get(taskId);
+      if (!task) return;
+      const pid = task.project_id || 'none';
+      if (!projectMap.has(pid)) projectMap.set(pid, { id: pid, name: task.project_name || (task.project_id ? 'Unnamed project' : 'No project'), seconds: 0, tasks: new Map(), people: new Map() });
+      const project = projectMap.get(pid);
+      project.seconds += seconds;
+      if (!project.tasks.has(taskId)) project.tasks.set(taskId, { id: taskId, label: task.title, seconds: 0, people: [] });
+      const t = project.tasks.get(taskId);
+      t.seconds += seconds;
+      t.people.push({ id: personId, label: nameOf(personId), seconds });
+      if (!project.people.has(personId)) project.people.set(personId, { id: personId, label: nameOf(personId), seconds: 0, tasks: [] });
+      const p = project.people.get(personId);
+      p.seconds += seconds;
+      p.tasks.push({ id: taskId, label: task.title, seconds });
+    });
+    const bySeconds = (a, b) => b.seconds - a.seconds || String(a.label || a.name).localeCompare(String(b.label || b.name));
+    const projectRows = [...projectMap.values()].map((project) => ({
+      ...project,
+      tasks: [...project.tasks.values()].map((t) => ({ ...t, people: t.people.sort(bySeconds) })).sort(bySeconds),
+      people: [...project.people.values()].map((p) => ({ ...p, tasks: p.tasks.sort(bySeconds) })).sort(bySeconds),
+    })).sort((a, b) => (a.id === 'none') - (b.id === 'none') || bySeconds(a, b)); // "No project" last
+
+    // The team table: one row per person in view.
+    const lastWorked = new Map();
+    const sessionCount = new Map();
+    const runningCount = new Map();
+    const tasksWorked = new Map();
+    for (const session of sessions) {
+      const uid = session.user_id;
+      sessionCount.set(uid, (sessionCount.get(uid) || 0) + 1);
+      if (!session.ended_at) runningCount.set(uid, (runningCount.get(uid) || 0) + 1);
+      const at = session.ended_at ? Date.parse(session.ended_at) : now;
+      if (Number.isFinite(at) && at > (lastWorked.get(uid) || 0)) lastWorked.set(uid, at);
+      if (!tasksWorked.has(uid)) tasksWorked.set(uid, new Set());
+      tasksWorked.get(uid).add(session.task_id);
+    }
+    const teamRows = personIds.map((id) => ({
+      id,
+      name: nameOf(id),
+      seconds: totalByPerson.get(id) || 0,
+      tasks: tasksWorked.get(id)?.size || 0,
+      sessions: sessionCount.get(id) || 0,
+      running: runningCount.get(id) || 0,
+      average: personById.get(id)?.averageSeconds ?? null,
+      lastWorked: lastWorked.has(id) ? new Date(Math.min(lastWorked.get(id), now)).toISOString() : null,
+    })).sort((a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name));
+    return { totalSeconds, activeCount, taskRows, peopleCards, personBars, projectRows, teamRows };
+  }, [tasks, sessions, allSessions, people, directoryProfiles, profile, seesTeam, now, period, personFilter, personOptions]);
 
   const topTaskRows = analytics.taskRows.filter((task) => task.seconds > 0);
   const buckets = useMemo(
     () => (granularity === 'hour' ? hourBuckets(sessions, now) : timeBuckets(sessions, period, now)),
     [sessions, period, now, granularity],
   );
-  const views = CHART_VIEWS.filter((view) => !view.adminOnly || (isAdmin && personFilter === 'all'));
-  const activeView = views.some((view) => view.key === chartView) ? chartView : 'task';
+  const views = CHART_VIEWS.filter((view) => !view.teamOnly || (seesTeam && personFilter === 'all'));
+  const activeView = views.some((view) => view.key === chartView) ? chartView : 'project';
   const periodLabel = PERIODS.find((item) => item.key === period)?.label || '';
   const selectedPerson = personFilter !== 'all' ? personOptions.find((option) => option.id === personFilter) : null;
-  const chartTitle = activeView === 'task' ? 'Time by task' : activeView === 'time' ? (granularity === 'hour' ? 'Time by hour of day' : period === 'all' ? 'Time per week' : 'Time per day') : 'Time by person';
-  const chartHasData = activeView === 'task' ? topTaskRows.length > 0 : activeView === 'person' ? analytics.personBars.length > 0 : buckets.some((bucket) => bucket.seconds > 0);
+  const chartTitle = activeView === 'project' ? 'Time by project' : activeView === 'time' ? (granularity === 'hour' ? 'Time by hour of day' : period === 'all' ? 'Time per week' : 'Time per day') : 'Time by person';
+  const renderPersonCard = (card) => (
+    <PersonCard key={card.person.id} person={card.person} rows={card.rows} averageSeconds={card.averageSeconds} showPerson={seesTeam} defaultOpen={!seesTeam || personFilter !== 'all'} expandCommand={expandCommand} />
+  );
+  const chartHasData = activeView === 'project' ? analytics.projectRows.length > 0 : activeView === 'person' ? analytics.personBars.length > 0 : buckets.some((bucket) => bucket.seconds > 0);
 
   return (
-    <UnitContext.Provider value={granularity}>
     <section className="timer-analytics" aria-label="Task timer analytics">
       {error && <div className="timer-error" role="alert">{error}</div>}
+      {demo && <div className="timer-demo" role="note">Showing {tasks.length} sample tasks and {allSessions.length} timer sessions. Nothing here is saved.</div>}
 
       <div className="timer-toolbar">
         <div className="timer-segmented" role="group" aria-label="Time period">
@@ -495,11 +873,11 @@ export default function TimerAnalytics({ tasks = [], sessions: allSessions = [],
           <button type="button" className={granularity === 'day' ? 'is-active' : ''} aria-pressed={granularity === 'day'} onClick={() => setGranularity('day')}>Days</button>
           <button type="button" className={granularity === 'hour' ? 'is-active' : ''} aria-pressed={granularity === 'hour'} onClick={() => setGranularity('hour')}>Hours</button>
         </div>
-        {isAdmin && (
+        {seesTeam && (
           <label className="timer-person-select">
             <span>Person</span>
             <select value={personFilter} onChange={(event) => setPersonFilter(event.target.value)}>
-              <option value="all">Everyone</option>
+              <option value="all">{isAdmin ? 'Everyone' : 'My team'}</option>
               {personOptions.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
             </select>
           </label>
@@ -511,14 +889,14 @@ export default function TimerAnalytics({ tasks = [], sessions: allSessions = [],
         <div className="timer-summary-card"><Clock3 size={18} /><span>Total tracked</span><strong>{fmt(analytics.totalSeconds)}</strong></div>
         <div className="timer-summary-card"><Activity size={18} /><span>Running now</span><strong>{analytics.activeCount}</strong></div>
         <div className="timer-summary-card"><ListChecks size={18} /><span>Tasks tracked</span><strong>{topTaskRows.length}</strong></div>
-        {isAdmin && <div className="timer-summary-card"><Users size={18} /><span>People tracked</span><strong>{new Set(sessions.map((session) => session.user_id)).size}</strong></div>}
+        {seesTeam && <div className="timer-summary-card"><Users size={18} /><span>People tracked</span><strong>{new Set(sessions.map((session) => session.user_id)).size}</strong></div>}
       </div>
 
       <section className="timer-panel">
         <div className="timer-panel-heading">
           <div>
             <h2>{chartTitle}</h2>
-            <p>{periodLabel}{selectedPerson ? ` · ${selectedPerson.name}` : isAdmin ? ' · everyone' : ''}</p>
+            <p>{periodLabel}{selectedPerson ? ` · ${selectedPerson.name}` : isAdmin ? ' · everyone' : seesTeam ? ' · you and your team' : ''}{activeView === 'project' ? ' · open a project to see it by task or by person' : ''}</p>
           </div>
           <div className="timer-segmented" role="group" aria-label="Chart view">
             {views.map((view) => (
@@ -527,27 +905,30 @@ export default function TimerAnalytics({ tasks = [], sessions: allSessions = [],
           </div>
         </div>
         {!chartHasData ? <div className="timer-empty">No tracked time for these filters.</div>
-          : activeView === 'task' ? <HorizontalBars key={`t-${period}-${personFilter}`} rows={topTaskRows.map((task) => ({ id: task.id, label: task.title, seconds: task.seconds }))} />
+          : activeView === 'project' ? <ProjectBreakdown key={`pr-${period}-${personFilter}`} projects={analytics.projectRows} showPeople={seesTeam} />
           : activeView === 'person' ? <HorizontalBars key={`p-${period}`} rows={analytics.personBars} />
           : <ColumnChart buckets={buckets} />}
       </section>
 
+      {seesTeam && analytics.teamRows.length > 0 && (
+        <section className="timer-panel">
+          <div className="timer-panel-heading"><div><h2>{isAdmin ? 'Everyone at a glance' : 'Your team at a glance'}</h2><p>Time each person tracked, on how many tasks and sessions, and when they last worked. Filtered to: {periodLabel.toLowerCase()}.</p></div></div>
+          <TeamGlance rows={analytics.teamRows} meId={profile?.id} />
+        </section>
+      )}
+
       <section className="timer-panel">
-        <div className="timer-panel-heading"><div><h2>{isAdmin ? 'People and task time' : 'My task time'}</h2><p>{isAdmin ? 'Each assigned person and task has its own timer total. Average completion uses approved tasks.' : 'Your recorded time is listed separately for each assigned task.'} Filtered to: {periodLabel.toLowerCase()}.</p></div>
+        <div className="timer-panel-heading"><div><h2>{isAdmin ? 'People and task time' : seesTeam ? 'Team task time' : 'My task time'}</h2><p>{seesTeam ? 'Each person and task has its own timer total; open a person for every task, with start, pause and end times. Average completion uses approved tasks.' : 'Your recorded time is listed separately for each assigned task.'} Filtered to: {periodLabel.toLowerCase()}.</p></div>
           <div className="timer-panel-actions">
             <button type="button" className="timer-ghost-btn" onClick={() => setExpandCommand((c) => ({ version: c.version + 1, open: true }))}>Expand all</button>
             <button type="button" className="timer-ghost-btn" onClick={() => setExpandCommand((c) => ({ version: c.version + 1, open: false }))}>Collapse all</button>
           </div>
         </div>
-        {loading ? <div className="timer-empty">Loading timer data…</div> : analytics.peopleCards.length ? (
-          <div className="timer-person-grid">
-            {analytics.peopleCards.map((card) => (
-              <PersonCard key={card.person.id} person={card.person} rows={card.rows} averageSeconds={card.averageSeconds} showPerson={isAdmin} defaultOpen={!isAdmin || personFilter !== 'all'} expandCommand={expandCommand} />
-            ))}
-          </div>
-        ) : <div className="timer-empty">No assigned tasks to show.</div>}
+        {loading ? <div className="timer-empty">Loading timer data…</div> : !analytics.peopleCards.length ? <div className="timer-empty">No assigned tasks to show.</div>
+          : seesTeam && analytics.peopleCards.length > 1 ? (
+            <TeamTaskCards key={`cards-${period}-${personFilter}`} cards={analytics.peopleCards} renderCard={renderPersonCard} />
+          ) : <div className="timer-person-grid">{analytics.peopleCards.map(renderPersonCard)}</div>}
       </section>
     </section>
-    </UnitContext.Provider>
   );
 }

@@ -26,7 +26,7 @@ export function compareKanbanTasks(a, b) {
 }
 
 export function priorityColor(priority) {
-  if (priority === 'high') return '#dd6e96';
+  if (priority === 'high') return '#c9de4a'; // lime: never pink
   if (priority === 'low') return '#7fa3e6';
   return '#55b878';
 }

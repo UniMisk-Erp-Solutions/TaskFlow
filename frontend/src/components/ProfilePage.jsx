@@ -6,7 +6,6 @@ import api from '../api';
 import { useBilling } from '../BillingContext';
 import { planSummary, usePlanWithFallback } from '../useWorkspacePlan';
 import { PLAN_DETAILS } from '../lib/planDetails';
-import AiConnectionsCard from './AiConnectionsCard';
 import UserAvatar from './UserAvatar';
 import AvatarCropper from './AvatarCropper';
 
@@ -206,7 +205,6 @@ export default function ProfilePage() {
         </form>
       </div>
       <PlanCard billing={billing} orgId={profile?.org_id} />
-      <AiConnectionsCard />
       <style>{'@media (max-width: 760px) { .tf-profile-grid { grid-template-columns: 1fr !important; } }'}</style>
     </section>
   );

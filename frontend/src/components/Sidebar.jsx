@@ -1,47 +1,45 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { PanelLeftClose, PanelLeftOpen, LayoutDashboard, CheckSquare, Mail, LogOut, Users, CalendarDays, FolderKanban, Bell, Columns, Timer, MessageCircle, FolderOpen, PenLine, Menu, ChevronLeft, CalendarOff, UsersRound, UserPlus, Video, ClipboardCheck, ClipboardList } from 'lucide-react';
+import { Hash, PanelLeftClose, PanelLeftOpen, LayoutDashboard, CheckSquare, LogOut, Users, FolderKanban, Settings, Timer, MessageCircle, FolderOpen, PenLine, Menu, ChevronLeft, CalendarOff, UsersRound, Video, ClipboardCheck, ClipboardList } from 'lucide-react';
 import UserAvatar from './UserAvatar';
 import { useAuth } from '../AuthContext';
 import { useChatUnread } from '../useChatUnread';
+import { useChatPeople } from '../useChatPeople';
+import { requestOpenChat } from '../chatOpenRequest';
+import { uiZoom } from '../uiZoom';
 
 const ADMIN_NAV = [
   { id: 'overview', icon: LayoutDashboard, label: 'Overview' },
+  // Tasks holds the List, Board and Calendar views (TaskViewSwitch).
   { id: 'tasks', icon: CheckSquare, label: 'Tasks' },
   { id: 'meetings', icon: Video, label: 'Meetings' },
-  { id: 'kanban', icon: Columns, label: 'Kanban Board' },
   { id: 'timer', icon: Timer, label: 'Timer' },
-  { id: 'calender', icon: CalendarDays, label: 'Calendar' },
   { id: 'projects', icon: FolderKanban, label: 'Projects' },
   { id: 'users', icon: Users, label: 'Users' },
   { id: 'chat', icon: MessageCircle, label: 'Chat' },
   { id: 'files', icon: FolderOpen, label: 'Files' },
   { id: 'whiteboard', icon: PenLine, label: 'Whiteboard' },
   { id: 'leave', icon: CalendarOff, label: 'Leave' },
-  { id: 'notifications', icon: Bell, label: 'Notifications' },
-  { id: 'email', icon: Mail, label: 'Reminders' },
+  { id: 'notifications', icon: Settings, label: 'Settings' },
 ];
 
 const EMPLOYEE_NAV = [
   { id: 'tasks', icon: CheckSquare, label: 'Tasks' },
   { id: 'meetings', icon: Video, label: 'Meetings' },
-  { id: 'kanban', icon: Columns, label: 'Kanban Board' },
   { id: 'timer', icon: Timer, label: 'Timer' },
-  { id: 'calender', icon: CalendarDays, label: 'Calendar' },
   { id: 'projects', icon: FolderKanban, label: 'Projects' },
   { id: 'chat', icon: MessageCircle, label: 'Chat' },
   { id: 'files', icon: FolderOpen, label: 'Files' },
   { id: 'whiteboard', icon: PenLine, label: 'Whiteboard' },
   { id: 'leave', icon: CalendarOff, label: 'Leave' },
-  { id: 'notifications', icon: Bell, label: 'Notifications' },
+  { id: 'notifications', icon: Settings, label: 'Settings' },
 ];
 
 const MANAGER_NAV = [
   { id: 'tasks', icon: CheckSquare, label: 'My Tasks' },
-  { id: 'reviews', icon: ClipboardCheck, label: 'Approvals' },
+  { id: 'reviews', icon: ClipboardCheck, label: 'Approvals', section: 'Team' },
   { id: 'assign', icon: ClipboardList, label: 'Team Tasks' },
   { id: 'team', icon: UsersRound, label: 'Teams' },
-  { id: 'people', icon: UserPlus, label: 'Add User' },
-  ...EMPLOYEE_NAV.filter((n) => n.id !== 'tasks'),
+  ...EMPLOYEE_NAV.filter((n) => n.id !== 'tasks').map((n, i) => (i === 0 ? { ...n, section: 'Workspace' } : n)),
 ];
 
 // The menu scrolls on its own, with a thin overlay scrollbar (macOS style) that shows only while scrolling.
@@ -78,9 +76,50 @@ function ScrollingNav({ children }) {
   );
 }
 
-export default function Sidebar({ active, onNav, role = 'admin' }) {
+/**
+ * Up to three small faces beside "Chat": the two people the user messages most, then their latest chat
+ * (a person, General or a group). Each tucks slightly under the one on its left, so the first is fully visible.
+ * Clicking one opens that chat straight away. They sit next to the Chat button, not inside it.
+ */
+function ChatFaces({ people, onOpen }) {
+  if (!people?.length) return null;
+  return (
+    <span className="taskflow-chat-faces">
+      {people.map((p, i) => {
+        const name = p.kind === 'person' ? (p.profile?.full_name || p.profile?.email || 'Teammate') : p.name;
+        const open = () => onOpen(p);
+        return (
+          <span
+            key={p.key}
+            role="button"
+            tabIndex={0}
+            className={`taskflow-chat-face is-${p.kind}`}
+            style={{ zIndex: people.length - i }}
+            title={`Open chat with ${name}`}
+            aria-label={`Open chat with ${name}`}
+            onClick={open}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } }}
+          >
+            {p.kind === 'person' && <UserAvatar profile={p.profile} size={24} />}
+            {p.kind === 'general' && <Hash size={12} strokeWidth={2.4} aria-hidden="true" />}
+            {p.kind === 'group' && <UsersRound size={12} strokeWidth={2.2} aria-hidden="true" />}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+/** The Chat row holds its button and, beside it, the faces; every other row is just its button. */
+function NavRow({ chat, active, faces, children }) {
+  if (!chat) return children;
+  return <div className={`taskflow-nav-chat${active ? ' is-active' : ''}`}>{children}{faces}</div>;
+}
+
+export default function Sidebar({ active, onNav, role = 'admin', reviewCount = 0 }) {
   const { profile, signOut } = useAuth();
   const chatUnread = useChatUnread(!!profile);
+  const chatPeople = useChatPeople(!!profile);
   const isEmployee = role === 'employee' || role === 'manager';
   const navItems = role === 'manager' ? MANAGER_NAV : isEmployee ? EMPLOYEE_NAV : ADMIN_NAV;
   const activeButtonRef = useRef(null);
@@ -117,6 +156,17 @@ export default function Sidebar({ active, onNav, role = 'admin' }) {
   useEffect(() => {
     if (mobileOpen && window.matchMedia('(max-width: 760px)').matches) {
       activeButtonRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+      return;
+    }
+    // Desktop: a long menu (the manager's) scrolls on its own; keep the current page's item in view inside it.
+    const button = activeButtonRef.current;
+    const nav = button?.closest('nav');
+    if (!button || !nav || nav.scrollHeight <= nav.clientHeight) return;
+    const navBox = nav.getBoundingClientRect();
+    const box = button.getBoundingClientRect();
+    if (box.top < navBox.top || box.bottom > navBox.bottom) {
+      const z = uiZoom(); // the boxes are in screen pixels, scrollTop in CSS pixels
+      nav.scrollTop += (box.top - navBox.top) / z - (nav.clientHeight - box.height / z) / 2;
     }
   }, [active, mobileOpen]);
 
@@ -131,6 +181,10 @@ export default function Sidebar({ active, onNav, role = 'admin' }) {
   const navigate = (id) => {
     onNav(id);
     setMobileOpen(false);
+  };
+  const openChatWith = (p) => {
+    requestOpenChat(p.convId);
+    navigate('chat');
   };
 
   return (
@@ -148,7 +202,7 @@ export default function Sidebar({ active, onNav, role = 'admin' }) {
     {mobileOpen && <button type="button" className="taskflow-mobile-menu-backdrop" onClick={() => setMobileOpen(false)} aria-label="Close navigation menu" />}
     <aside
       id="taskflow-sidebar-navigation"
-      className={`taskflow-sidebar${isEmployee ? ' is-employee' : ''}${collapsed ? ' is-collapsed' : ''}${mobileOpen ? ' is-mobile-open' : ''}`}
+      className={`taskflow-sidebar${isEmployee ? ' is-employee' : ''}${role === 'manager' ? ' is-manager' : ''}${collapsed ? ' is-collapsed' : ''}${mobileOpen ? ' is-mobile-open' : ''}`}
       data-collapsed={collapsed}
       style={{
         width: collapsed ? 68 : 220,
@@ -159,7 +213,7 @@ export default function Sidebar({ active, onNav, role = 'admin' }) {
         borderRight: '1px solid var(--tf-border)',
         display: 'flex',
         flexDirection: 'column',
-        height: '100vh',
+        height: 'calc(100vh / var(--tf-zoom, 1))',
         position: 'sticky',
         top: 0,
       }}
@@ -213,17 +267,20 @@ export default function Sidebar({ active, onNav, role = 'admin' }) {
       </div>
 
       <ScrollingNav>
-        {navItems.map(({ id, icon: Icon, label }) => {
+        {navItems.map(({ id, icon: Icon, label, section }) => {
           const isActive = active === id;
+          const count = id === 'reviews' ? reviewCount : 0;
           return (
+            <React.Fragment key={id}>
+            {section && <div className="taskflow-sidebar-section" aria-hidden="true">{section}</div>}
+            <NavRow chat={id === 'chat'} active={isActive} faces={<ChatFaces people={chatPeople} onOpen={openChatWith} />}>
             <button
-              key={id}
               ref={isActive ? activeButtonRef : undefined}
               type="button"
               onClick={() => navigate(id)}
               aria-current={isActive ? 'page' : undefined}
               title={collapsed ? label : undefined}
-              aria-label={label}
+              aria-label={count ? `${label}, ${count} waiting` : label}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -247,19 +304,16 @@ export default function Sidebar({ active, onNav, role = 'admin' }) {
               <span style={{ position: 'relative', display: 'inline-flex' }}>
                 <Icon size={17} strokeWidth={isActive ? 2 : 1.5} />
                 {id === 'chat' && chatUnread > 0 && (
-                  <span
-                    aria-label={`${chatUnread} unread chat messages`}
-                    style={{
-                      position: 'absolute', top: -7, right: -9, minWidth: 16, height: 16, padding: '0 4px', boxSizing: 'border-box',
-                      borderRadius: 8, background: '#ef4444', color: '#fff', fontSize: 10, fontWeight: 700, lineHeight: '16px', textAlign: 'center',
-                    }}
-                  >
+                  <span className="taskflow-chat-unread" aria-label={`${chatUnread} unread chat messages`}>
                     {chatUnread > 99 ? '99+' : chatUnread}
                   </span>
                 )}
               </span>
               <span className="taskflow-sidebar-label">{label}</span>
+              {count > 0 && <span className="taskflow-nav-count" aria-hidden="true">{count > 99 ? '99+' : count}</span>}
             </button>
+            </NavRow>
+            </React.Fragment>
           );
         })}
       </ScrollingNav>

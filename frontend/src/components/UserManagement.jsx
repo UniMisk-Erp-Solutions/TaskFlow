@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, RefreshCw, Trash2, KeyRound, Pencil, ChevronDown } from 'lucide-react';
+import { Trash2, KeyRound, Pencil, ChevronDown } from 'lucide-react';
 import api from '../api';
 import { useAuth } from '../AuthContext';
 import SelectMenu from './SelectMenu';
@@ -9,6 +9,15 @@ const ROLE_OPTIONS = [
   { value: 'manager', label: 'Manager' },
   { value: 'admin', label: 'Admin' },
 ];
+
+/** Workspaces set up as Admin → Employee have no managers, so the role isn't offered (unless someone already has it). */
+export function isFlatHierarchy(profile) {
+  return profile?.org?.hierarchy === 'admin_employee';
+}
+function roleOptionsFor(profile, currentRole) {
+  if (!isFlatHierarchy(profile) || currentRole === 'manager') return ROLE_OPTIONS;
+  return ROLE_OPTIONS.filter((o) => o.value !== 'manager');
+}
 import { formatDate } from '../lib/dateFormat';
 import JoinRequests from './JoinRequests';
 import OrgRings from './OrgRings';
@@ -83,7 +92,7 @@ function UsersTable({ users, onEdit, onDelete, onChangePassword, busyId }) {
   if (!users.length) {
     return (
       <div className="empty">
-        <div style={{ fontSize: 13, color: 'var(--tf-muted)' }}>No users yet. Click “Add User” to invite your first employee.</div>
+        <div style={{ fontSize: 13, color: 'var(--tf-muted)' }}>No users yet. Use “Add user” above to invite your first employee.</div>
       </div>
     );
   }
@@ -193,6 +202,7 @@ function AddUserModal({ open, onClose, onCreated }) {
   const [phoneNumber, setPhoneNumber] = useState('');
   const [password, setPassword] = useState('');
   const [inviteRole, setInviteRole] = useState('employee');
+  const { profile: me } = useAuth();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -306,7 +316,7 @@ function AddUserModal({ open, onClose, onCreated }) {
 
           <div className="form-group">
             <label className="form-label">Role</label>
-            <SelectMenu value={inviteRole} onChange={setInviteRole} options={ROLE_OPTIONS} ariaLabel="Role" />
+            <SelectMenu value={inviteRole} onChange={setInviteRole} options={roleOptionsFor(me)} ariaLabel="Role" />
             <div style={{ fontSize: 11, color: 'var(--tf-muted)', marginTop: 6 }}>
               Admins you add can sign in at the same login URL and open the admin dashboard.
             </div>
@@ -405,7 +415,7 @@ function EditUserModal({ user, onClose, onDone }) {
           </div>
           <div className="form-group">
             <label className="form-label" htmlFor="edit-user-role">Role</label>
-            <SelectMenu id="edit-user-role" value={role} onChange={setRole} options={ROLE_OPTIONS} disabled={isSelf} ariaLabel="Role" />
+            <SelectMenu id="edit-user-role" value={role} onChange={setRole} options={roleOptionsFor(me, user?.role)} disabled={isSelf} ariaLabel="Role" />
             {isSelf && <div style={{ fontSize: 11, color: 'var(--tf-muted)', marginTop: 6 }}>You can’t change your own role.</div>}
           </div>
           <div className="form-group">
@@ -616,7 +626,7 @@ export default function UserManagement() {
   return (
     <>
     {(!loading || users.length > 0) && !error && (
-      <OrgRings users={users} orgName={orgName} onSelect={setEditUser} onAdd={() => setShowAdd(true)} onMove={(user, role) => setRoleMove({ user, role })} lockedId={profile?.id} />
+      <OrgRings users={users} orgName={orgName} flat={isFlatHierarchy(profile)} onSelect={setEditUser} onAdd={() => setShowAdd(true)} onMove={(user, role) => setRoleMove({ user, role })} lockedId={profile?.id} />
     )}
     <JoinRequests />
     <div style={{ border: '1px solid var(--tf-border)', borderRadius: 6, overflow: 'hidden', background: 'var(--tf-panel)' }}>
@@ -646,18 +656,6 @@ export default function UserManagement() {
           <div style={{ fontSize: 11, color: 'var(--tf-muted)', marginTop: 2 }}>
             Manage employees in your workspace
           </div>
-        </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button className="btn btn-ghost btn-sm btn-icon" onClick={() => loadWithRetry()} disabled={loading}>
-            <RefreshCw size={12} />
-          </button>
-          <button
-            className="btn btn-primary btn-sm"
-            type="button"
-            onClick={() => setShowAdd(true)}
-          >
-            <Plus size={13} /> Add User
-          </button>
         </div>
       </div>
 

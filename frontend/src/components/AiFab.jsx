@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { uiZoom } from '../uiZoom';
 import { Sparkles } from 'lucide-react';
 import { useAuth } from '../AuthContext';
 
@@ -15,8 +16,9 @@ function clampPosition(position) {
   const mobile = window.matchMedia('(max-width: 760px)').matches;
   const safeBottom = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tf-safe-bottom')) || 0;
   const minBottom = mobile ? 66 + safeBottom + 14 : MARGIN;
-  const maxRight = Math.max(MARGIN, window.innerWidth - SIZE - MARGIN);
-  const maxBottom = Math.max(minBottom, window.innerHeight - SIZE - MARGIN);
+  const z = uiZoom(); // window size in CSS pixels (see uiZoom.js)
+  const maxRight = Math.max(MARGIN, window.innerWidth / z - SIZE - MARGIN);
+  const maxBottom = Math.max(minBottom, window.innerHeight / z - SIZE - MARGIN);
   return {
     right: Math.min(maxRight, Math.max(MARGIN, position.right)),
     bottom: Math.min(maxBottom, Math.max(minBottom, position.bottom)),
@@ -85,7 +87,8 @@ export default function AiFab({ onOpen }) {
       setDragging(true);
     }
     // right/bottom grow as the button moves left/up.
-    setPosition(clampPosition({ right: drag.origin.right - dx, bottom: drag.origin.bottom - dy }));
+    const z = uiZoom();
+    setPosition(clampPosition({ right: drag.origin.right - dx / z, bottom: drag.origin.bottom - dy / z }));
   };
 
   const finishDrag = (event) => {

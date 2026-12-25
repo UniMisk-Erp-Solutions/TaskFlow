@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
+import IntegrationCard from './IntegrationCard';
 import { useAuth } from '../AuthContext';
 import {
   connect as gcalConnect,
@@ -93,7 +94,7 @@ function SignInWithGoogleButton({ onClick, busy, fullWidth = false }) {
   );
 }
 
-export default function GoogleConnectCard({ variant = 'card' }) {
+export default function GoogleConnectCard({ variant = 'card', collapsible = false }) {
   const { profile } = useAuth();
   const uid = profile?.id || 'anon';
   const [tick, setTick] = useState(0);
@@ -166,51 +167,18 @@ export default function GoogleConnectCard({ variant = 'card' }) {
     );
   }
 
-  // Card variant — used in Settings
+  // Card variant — used in Settings (folded behind a dropdown arrow there)
   return (
-    <div
-      style={{
-        border: '1px solid var(--tf-border)',
-        borderRadius: 14,
-        background: 'var(--tf-panel)',
-        padding: 20,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 16,
-      }}
+    <IntegrationCard
+      collapsible={collapsible}
+      icon={<GoogleG size={22} />}
+      iconStyle={{ background: '#fff', border: '1px solid var(--tf-border)' }}
+      title="Google Calendar"
+      badge={connected && <span style={connectedPill}><CheckCircle2 size={13} /> Connected</span>}
+      description={connected
+        ? <>Meetings you create can be pushed straight to <strong style={{ color: 'var(--tf-text)' }}>{email || 'your Google Calendar'}</strong>. Toggle the option on the New Meeting form.</>
+        : <>Sign in once with Google. Choose any account you're already signed into — we'll only ask for permission to create calendar events.</>}
     >
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
-        <div
-          style={{
-            width: 44, height: 44, borderRadius: 12,
-            background: '#fff',
-            border: '1px solid var(--tf-border)',
-            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-            flexShrink: 0,
-          }}
-        >
-          <GoogleG size={22} />
-        </div>
-        <div style={{ flex: 1, minWidth: 200 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: 'var(--tf-text)', letterSpacing: '-0.005em' }}>
-              Google Calendar
-            </h3>
-            {connected && (
-              <span style={connectedPill}>
-                <CheckCircle2 size={13} />
-                Connected
-              </span>
-            )}
-          </div>
-          <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--tf-muted)', lineHeight: 1.55 }}>
-            {connected
-              ? <>Meetings you create can be pushed straight to <strong style={{ color: 'var(--tf-text)' }}>{email || 'your Google Calendar'}</strong>. Toggle the option on the New Meeting form.</>
-              : <>Sign in once with Google. Choose any account you're already signed into — we'll only ask for permission to create calendar events.</>
-            }
-          </p>
-        </div>
-      </div>
 
       {!configured && (
         <div style={infoBox}>
@@ -274,7 +242,7 @@ export default function GoogleConnectCard({ variant = 'card' }) {
           </button>
         </div>
       )}
-    </div>
+    </IntegrationCard>
   );
 }
 

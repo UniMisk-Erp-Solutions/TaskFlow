@@ -6,13 +6,17 @@ const get = vi.fn();
 const post = vi.fn();
 const patch = vi.fn();
 vi.mock('../../api', () => ({ default: { get: (...a) => get(...a), post: (...a) => post(...a), patch: (...a) => patch(...a), delete: vi.fn() } }));
-vi.mock('../../AuthContext', () => ({ useAuth: () => ({ profile: { id: 'u1', full_name: 'Preet Mehta' } }) }));
+const auth = vi.hoisted(() => ({ profile: { id: 'u1', full_name: 'Preet Mehta' } }));
+vi.mock('../../AuthContext', () => ({ useAuth: () => ({ profile: auth.profile }) }));
 
 import LeavePortal, { formatLeaveDate, leaveTypeLabel } from '../LeavePortal';
 
 const row = (over = {}) => ({ id: 'r1', user_id: 'u1', employee_name: 'Preet Mehta', leave_type: 'sick', is_custom: false, duration: 'single', start_date: '2026-11-10', end_date: '2026-11-10', days: 1, reason: null, status: 'pending', reviewed_by_name: null, review_note: null, ...over });
 
-beforeEach(() => { get.mockReset(); post.mockReset(); patch.mockReset(); });
+beforeEach(() => { get.mockReset(); post.mockReset(); patch.mockReset(); auth.profile = { id: 'u1', full_name: 'Preet Mehta' }; });
+
+// GET /leaves returns the rows, GET /leaves/settings returns who approves leave.
+const serve = (rows, leave_approval = 'admin') => get.mockImplementation((url) => Promise.resolve({ data: url === '/leaves/settings' ? { leave_approval } : rows }));
 
 describe('LeavePortal', () => {
   it('formats plain dates without a time-zone shift and labels custom types as typed', () => {
@@ -156,5 +160,45 @@ describe('LeavePortal', () => {
     } finally {
       window.history.replaceState(null, '', '/');
     }
+  });
+
+  it('lets a manager review their team’s leave and pass it on to an admin when the setting asks for it', async () => {
+    auth.profile = { id: 'm1', full_name: 'Rahul Mehta', role: 'manager' };
+    serve([
+      row({ id: 'r1', user_id: 'u2', employee_name: 'Arjun Nair', review_stage: 'manager' }),
+      row({ id: 'r2', user_id: 'u3', employee_name: 'Isha Gupta', start_date: '2026-11-12', end_date: '2026-11-12', review_stage: 'admin', manager_reviewed_by_name: 'Rahul Mehta' }),
+    ], 'manager_then_admin');
+    patch.mockResolvedValue({ data: {} });
+    render(<LeavePortal canSummary />);
+    expect(await screen.findByText('Waiting for your review')).toBeTruthy();
+    expect(screen.getByText('Approved by Rahul Mehta · waiting for an admin')).toBeTruthy();
+    // Only the request still at the manager step can be decided here.
+    expect(screen.getAllByText('Approve, send to admin')).toHaveLength(1);
+    expect(screen.getAllByText('Reject')).toHaveLength(1);
+    fireEvent.click(screen.getByText('Approve, send to admin'));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith('/leaves/r1', { status: 'approved' }));
+    expect(await screen.findByText(/with an admin for the final approval/)).toBeTruthy();
+  });
+
+  it('keeps managers read-only while leave is admin-only', async () => {
+    auth.profile = { id: 'm1', full_name: 'Rahul Mehta', role: 'manager' };
+    serve([row({ user_id: 'u2', employee_name: 'Arjun Nair', review_stage: 'admin' })], 'admin');
+    render(<LeavePortal canSummary />);
+    await screen.findByText('Arjun Nair');
+    expect(screen.queryByText('Approve')).toBeNull();
+    expect(screen.queryByText('Approve, send to admin')).toBeNull();
+    expect(screen.queryByText('Approval settings')).toBeNull();
+  });
+
+  it('lets an admin choose who approves leave', async () => {
+    auth.profile = { id: 'a1', full_name: 'Demo Admin', role: 'admin' };
+    serve([], 'admin');
+    patch.mockResolvedValue({ data: { leave_approval: 'manager' } });
+    render(<LeavePortal isAdmin />);
+    fireEvent.click(await screen.findByText('Approval settings'));
+    expect(screen.getByRole('radio', { name: /Admin only/ }).checked).toBe(true);
+    fireEvent.click(screen.getByRole('radio', { name: /Manager approves/ }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith('/leaves/settings', { leave_approval: 'manager' }));
+    expect(await screen.findByText('Leave approval set to “Manager approves”.')).toBeTruthy();
   });
 });

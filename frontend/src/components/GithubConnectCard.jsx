@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, ExternalLink, Github, Loader2 } from 'lucide-react';
 import api from '../api';
+import IntegrationCard from './IntegrationCard';
 
 /**
  * Settings → Integrations card for GitHub.
@@ -50,10 +51,6 @@ function flashFromUrl() {
   }
 }
 
-const panel = {
-  border: '1px solid var(--tf-border)', borderRadius: 14, background: 'var(--tf-panel)',
-  padding: 20, display: 'flex', flexDirection: 'column', gap: 16,
-};
 const pill = {
   display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 10px', borderRadius: 999,
   fontSize: 12, fontWeight: 600, background: 'rgba(34,197,94,0.12)', color: 'var(--status-success, #16a34a)',
@@ -64,7 +61,7 @@ const infoBox = {
 };
 const code = { fontFamily: 'ui-monospace, monospace', fontSize: 11, background: 'var(--tf-bg, rgba(127,127,127,.12))', padding: '1px 5px', borderRadius: 4, wordBreak: 'break-all' };
 
-export default function GithubConnectCard() {
+export default function GithubConnectCard({ collapsible = false }) {
   const [status, setStatus] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
@@ -189,23 +186,18 @@ export default function GithubConnectCard() {
   const webhookReady = !!status?.configured?.webhook;
 
   return (
-    <div style={panel} data-testid="github-card">
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
-        <div style={{ width: 44, height: 44, borderRadius: 12, background: '#24292f', color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-          <Github size={22} />
-        </div>
-        <div style={{ flex: 1, minWidth: 200 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: 'var(--tf-text)' }}>GitHub</h3>
-            {conn && <span style={pill}><CheckCircle2 size={13} /> Connected</span>}
-          </div>
-          <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--tf-muted)', lineHeight: 1.55 }}>
-            {conn
-              ? <>Connected as <strong style={{ color: 'var(--tf-text)' }}>@{conn.github_login}</strong>. When you push code or open a pull request that references a task, TaskFlow links it and submits the task for admin approval — even when TaskFlow is closed.</>
-              : 'Connect your GitHub account so your pushes and pull requests can update your TaskFlow tasks automatically.'}
-          </p>
-        </div>
-      </div>
+    <IntegrationCard
+      collapsible={collapsible}
+      testId="github-card"
+      attention={!!flash || !!loadError}
+      icon={<Github size={22} />}
+      iconStyle={{ background: '#24292f', color: '#fff', border: 0 }}
+      title="GitHub"
+      badge={conn && <span style={pill}><CheckCircle2 size={13} /> Connected</span>}
+      description={conn
+        ? <>Connected as <strong style={{ color: 'var(--tf-text)' }}>@{conn.github_login}</strong>. When you push code or open a pull request that references a task, TaskFlow links it and submits the task for admin approval — even when TaskFlow is closed.</>
+        : 'Connect your GitHub account so your pushes and pull requests can update your TaskFlow tasks automatically.'}
+    >
 
       {flash && (
         <div role="status" style={{ ...infoBox, color: flash.ok ? 'var(--status-success, #16a34a)' : 'var(--status-danger)' }}>
@@ -354,6 +346,6 @@ export default function GithubConnectCard() {
           )}
         </>
       )}
-    </div>
+    </IntegrationCard>
   );
 }
