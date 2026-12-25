@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Calendar } from 'lucide-react';
-import StatusBadge, { PriorityBadge } from './StatusBadge';
+import { PriorityBadge } from './StatusBadge';
 import { isOverdue } from './OverdueBadge';
 import { formatDate } from '../lib/dateFormat';
 import StatusSelect from './StatusSelect';
@@ -21,21 +21,6 @@ import StatusSelect from './StatusSelect';
  * Detail modal's "Request changes" / "Reopen" flow is the right path.
  */
 const EMPLOYEE_STATUSES = ['pending', 'in_progress', 'submitted', 'blocked'];
-
-const STATUS_LABELS = {
-  pending: 'Pending',
-  in_progress: 'In Progress',
-  submitted: 'Under review',
-  rejected: 'Rejected',
-  blocked: 'Blocked',
-  completed: 'Completed',
-  changes_requested: 'Changes requested',
-};
-
-function labelFor(status) {
-  if (STATUS_LABELS[status]) return STATUS_LABELS[status];
-  return String(status || '').replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-}
 
 function fmt(d) {
   if (!d) return null;
@@ -108,8 +93,33 @@ export default function TaskCard({ task, onUpdateStatus, onSubmit, onOpenDetail,
         <PriorityBadge priority={task.priority} />
       </div>
 
-      <div className="employee-task-card-meta" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-        <StatusBadge status={task.status} />
+      {(task.status === 'rejected' || task.status === 'changes_requested') && task.approval_notes && (
+        <div className="employee-task-card-feedback">
+          <span>Changes asked for</span>
+          <p>{task.approval_notes}</p>
+        </div>
+      )}
+      {task.status === 'submitted' && (
+        <div className={`employee-task-card-stage is-${task.review_stage === 'manager' ? 'manager' : 'admin'}`}>
+          {task.review_stage === 'manager' ? 'Waiting for your manager' : 'Waiting for an admin'}
+        </div>
+      )}
+
+      {/* One footer row: the status (changed from here) and the due date. The status is not repeated as a badge above. */}
+      <div className="employee-task-card-footer" style={{ borderTop: '1px solid var(--tf-border)', paddingTop: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+        {(() => {
+          const adminOwnedStatus = task.status === 'completed' || task.status === 'changes_requested';
+          return (
+            <StatusSelect
+              kind="task"
+              value={task.status}
+              onChange={(s) => handleStatus({ target: { value: s } })}
+              disabled={updating || adminOwnedStatus}
+              allowedOptions={EMPLOYEE_STATUSES}
+              width={180}
+            />
+          );
+        })()}
         {task.due_date && (
           <div
             className={overdue ? 'tf-overdue-date' : undefined}
@@ -126,22 +136,6 @@ export default function TaskCard({ task, onUpdateStatus, onSubmit, onOpenDetail,
             {fmt(task.due_date)}
           </div>
         )}
-      </div>
-
-      <div className="employee-task-card-footer" style={{ borderTop: '1px solid var(--tf-border)', paddingTop: 14, display: 'flex', justifyContent: 'flex-start' }}>
-        {(() => {
-          const adminOwnedStatus = task.status === 'completed' || task.status === 'changes_requested';
-          return (
-            <StatusSelect
-              kind="task"
-              value={task.status}
-              onChange={(s) => handleStatus({ target: { value: s } })}
-              disabled={updating || adminOwnedStatus}
-              allowedOptions={EMPLOYEE_STATUSES}
-              width={180}
-            />
-          );
-        })()}
       </div>
     </div>
   );
