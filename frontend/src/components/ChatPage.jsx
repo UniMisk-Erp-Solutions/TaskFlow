@@ -743,7 +743,9 @@ function useFitChatToViewport(el) {
       const viewportHeight = vv ? vv.height : window.innerHeight;
       const top = el.getBoundingClientRect().top + window.scrollY;
       const safeBottom = probe.getBoundingClientRect().height || 0;
-      const height = Math.max(220, Math.round((viewportHeight - top - safeBottom) / uiZoom() - 18));
+      // Phones also keep clear of the bottom app bar (MobileTabBar); index.css sets the space it takes, 0 while it is hidden.
+      const barSpace = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tf-tabbar-space')) || 0;
+      const height = Math.max(220, Math.round((viewportHeight - top - safeBottom) / uiZoom() - 18 - barSpace));
       el.style.setProperty('height', height + 'px', 'important');
     };
     const schedule = () => { window.clearTimeout(timer); timer = window.setTimeout(fit, 40); };

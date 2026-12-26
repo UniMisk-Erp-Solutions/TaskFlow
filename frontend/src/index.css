@@ -4532,7 +4532,7 @@ button.timer-brow-head:focus-visible { outline: 2px solid var(--color-primary); 
 @media (prefers-reduced-motion: reduce) { .tf-team-zoom { will-change: auto; } }
 
 /* ═══ Top bar: pinned while the page scrolls, frosted glass ═══
-   useStickyHeader adds .is-scrolled once the page moves, and on phones .is-hidden while scrolling down. */
+   useStickyHeader adds .is-scrolled once the page moves. On phones the bar is part of the page instead (see the end of this file). */
 .tf-subnav {
   position: sticky; top: 0; z-index: 40;
   background: color-mix(in srgb, var(--tf-page) 62%, transparent);
@@ -4795,6 +4795,136 @@ button.tp-item-row:focus-visible { outline: 2px solid var(--color-primary); outl
 .tp-row.is-tone-0 .tp-share-pct { background: #111114; color: #ffffff; }
 :root[data-theme="dark"] .tp-row.is-tone-0 .tp-share-pct { background: #f4f4f1; color: #111114; }
 
+/* ── Phone app bar (MobileTabBar): Menu · Tasks · Add · Chat · AI on frosted glass ──
+   Only on phones. Its panels float above the bar; the page under them is never dimmed or blurred. */
+.tf-tabbar-wrap { display: none; }
+@media (max-width: 760px) {
+  .tf-tabbar-wrap { display: block; }
+  /* The bar takes over these jobs on phones. */
+  .taskflow-mobile-menu-trigger, .tf-header-ai-button, .tf-fab,
+  .tf-dashboard-actions .tf-view-switch, .tf-dashboard-actions .tf-new-task-btn, .tf-dashboard-actions .tf-assign-team-btn,
+  .tf-subnav .tf-subnav-actions .btn.tf-header-ai-button { display: none !important; }
+  .tf-subnav { padding-left: 16px !important; }
+  /* Room at the end of every page, so the last card can scroll clear of the bar. */
+  .admin-dashboard-content,
+  .employee-dashboard-content { padding-bottom: calc(108px + env(safe-area-inset-bottom)) !important; }
+  /* Chat sizes itself in ChatPage (useFitChatToViewport) and keeps this much clear for the bar. */
+  :root { --tf-tabbar-space: 80px; }
+  :root:has(.tf-tabbar-wrap.is-typing) { --tf-tabbar-space: 0px; }
+
+  .tf-glass {
+    --glass-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(232, 241, 252, 0.68));
+    --glass-edge: rgba(255, 255, 255, 0.85);
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: blur(28px) saturate(180%);
+    backdrop-filter: blur(28px) saturate(180%);
+    border: 1px solid var(--glass-edge);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), inset 0 -1px 0 rgba(30, 64, 120, 0.05), 0 18px 40px -16px rgba(30, 58, 110, 0.35), 0 2px 8px rgba(15, 23, 42, 0.06);
+  }
+  :root[data-theme="dark"] .tf-glass {
+    --glass-bg: linear-gradient(180deg, rgba(40, 46, 60, 0.72), rgba(22, 27, 38, 0.68));
+    --glass-edge: rgba(255, 255, 255, 0.12);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 18px 44px -16px rgba(0, 0, 0, 0.9);
+  }
+
+  .tf-tabbar {
+    position: fixed; z-index: 45;
+    left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom));
+    height: 66px; padding: 0 6px;
+    display: grid; grid-template-columns: repeat(5, 1fr); align-items: center;
+    border-radius: 26px;
+    transition: transform 220ms cubic-bezier(.2, .8, .2, 1), opacity 180ms ease;
+  }
+  .tf-tabbar-wrap.is-typing .tf-tabbar { transform: translateY(calc(100% + 24px)); opacity: 0; pointer-events: none; }
+
+  .tf-tabbar-btn {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    height: 54px; margin: 0 2px; padding: 0; border: 0; border-radius: 18px;
+    background: transparent; color: var(--tf-muted); font: inherit; cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: color 140ms ease, background 140ms ease, transform 120ms ease;
+  }
+  .tf-tabbar-btn:active { transform: scale(0.94); }
+  .tf-tabbar-btn.is-active { color: var(--tf-text); background: rgba(255, 255, 255, 0.7); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06); }
+  :root[data-theme="dark"] .tf-tabbar-btn.is-active { background: rgba(255, 255, 255, 0.1); box-shadow: none; }
+  .tf-tabbar-btn:focus-visible, .tf-tabbar-add:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+  .tf-tabbar-icon { position: relative; display: inline-flex; }
+  .tf-tabbar-label { font-size: 11px; font-weight: 600; letter-spacing: 0.01em; line-height: 1; }
+  .tf-tabbar-btn.is-ai .tf-tabbar-icon { color: #4f46e5; }
+  :root[data-theme="dark"] .tf-tabbar-btn.is-ai .tf-tabbar-icon { color: #e4f56c; }
+
+  .tf-tabbar-badge {
+    position: absolute; top: -6px; left: 12px; min-width: 18px; height: 18px; padding: 0 5px;
+    display: grid; place-items: center; border-radius: 999px;
+    background: #e4f56c; color: #111; font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums;
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9);
+  }
+  :root[data-theme="dark"] .tf-tabbar-badge { box-shadow: 0 0 0 2px rgba(22, 27, 38, 0.9); }
+  .tf-tabbar-dot { position: absolute; top: -2px; right: -4px; width: 9px; height: 9px; border-radius: 50%; background: #e4f56c; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9); }
+
+  /* Centre: add a task. A raised ink disc with a lime plus, lifted above the glass. */
+  .tf-tabbar-add {
+    justify-self: center; width: 58px; height: 58px; margin-top: -26px;
+    display: grid; place-items: center; border: 4px solid rgba(255, 255, 255, 0.75); border-radius: 50%;
+    background: #111; color: #e4f56c; cursor: pointer; -webkit-tap-highlight-color: transparent;
+    box-shadow: 0 12px 24px -8px rgba(17, 17, 17, 0.55), 0 0 0 1px rgba(17, 17, 17, 0.06);
+    transition: transform 140ms ease;
+  }
+  .tf-tabbar-add:active { transform: scale(0.92); }
+  :root[data-theme="dark"] .tf-tabbar-add { background: #e4f56c; color: #111; border-color: rgba(22, 27, 38, 0.9); box-shadow: 0 12px 26px -8px rgba(228, 245, 108, 0.45); }
+
+  /* Tap anywhere outside a panel to close it. Invisible: the page stays exactly as it was. */
+  .tf-tabbar-catcher { position: fixed; inset: 0; z-index: 44; border: 0; padding: 0; background: transparent; cursor: default; }
+
+  .tf-tabbar-pop {
+    position: fixed; z-index: 46;
+    bottom: calc(88px + env(safe-area-inset-bottom));
+    border-radius: 24px; padding: 8px;
+    transform-origin: bottom center;
+    animation: tf-tabbar-rise 200ms cubic-bezier(.2, .9, .3, 1.2);
+  }
+  @keyframes tf-tabbar-rise { from { opacity: 0; transform: translateY(12px) scale(0.96); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .tf-tabbar-pop { animation: none; } .tf-tabbar { transition: none; } }
+
+  /* Tasks: List / Board / Calendar, rising from the Tasks button. */
+  .tf-tabbar-pop.is-tasks { left: 12px; width: min(250px, calc(100vw - 24px)); transform-origin: bottom left; }
+  .tf-tabbar-view {
+    display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px; border: 0; border-radius: 16px;
+    background: transparent; color: var(--tf-text); font: inherit; text-align: left; cursor: pointer;
+  }
+  .tf-tabbar-view + .tf-tabbar-view { margin-top: 2px; }
+  .tf-tabbar-view-icon { width: 38px; height: 38px; flex: none; display: grid; place-items: center; border-radius: 12px; background: rgba(255, 255, 255, 0.75); }
+  :root[data-theme="dark"] .tf-tabbar-view-icon { background: rgba(255, 255, 255, 0.08); }
+  .tf-tabbar-view-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .tf-tabbar-view-copy strong { font-size: 15px; font-weight: 600; }
+  .tf-tabbar-view-copy small { font-size: 12px; color: var(--tf-muted); }
+  .tf-tabbar-view.is-active { background: rgba(255, 255, 255, 0.7); }
+  .tf-tabbar-view.is-active .tf-tabbar-view-icon { background: #e4f56c; color: #111; }
+  :root[data-theme="dark"] .tf-tabbar-view.is-active { background: rgba(255, 255, 255, 0.1); }
+
+  /* Menu: every other page as a grid of glass tiles, then your profile and Sign out. */
+  .tf-tabbar-pop.is-menu { left: 12px; right: 12px; max-height: calc(100dvh - 140px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; transform-origin: bottom left; }
+  .tf-tabbar-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .tf-tabbar-tile {
+    display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 12px 4px 10px;
+    border: 0; border-radius: 18px; background: transparent; color: var(--tf-text);
+    font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  }
+  .tf-tabbar-tile:active { transform: scale(0.96); }
+  .tf-tabbar-tile-icon { position: relative; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 15px; background: rgba(255, 255, 255, 0.75); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9); }
+  :root[data-theme="dark"] .tf-tabbar-tile-icon { background: rgba(255, 255, 255, 0.08); box-shadow: none; }
+  .tf-tabbar-tile .tf-tabbar-badge { top: -5px; left: auto; right: -7px; }
+  .tf-tabbar-tile.is-active .tf-tabbar-tile-icon { background: #e4f56c; color: #111; }
+  .tf-tabbar-foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(30, 58, 110, 0.1); }
+  :root[data-theme="dark"] .tf-tabbar-foot { border-top-color: rgba(255, 255, 255, 0.08); }
+  .tf-tabbar-me { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px; border: 0; border-radius: 14px; background: transparent; color: var(--tf-text); font: inherit; text-align: left; cursor: pointer; }
+  .tf-tabbar-me.is-active { background: rgba(255, 255, 255, 0.7); }
+  .tf-tabbar-me span { display: flex; flex-direction: column; min-width: 0; }
+  .tf-tabbar-me strong { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tf-tabbar-me small { font-size: 12px; color: var(--tf-muted); }
+  .tf-tabbar-signout { display: inline-flex; align-items: center; gap: 6px; padding: 10px 12px; border: 0; border-radius: 12px; background: transparent; color: var(--status-danger, #dc2626); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+}
+
 /* ── Settings → Dashboard at a glance ─────────────────────────────────────── */
 .tf-settings-title { font-family: var(--font-display); font-size: 22px; font-weight: 600; margin: 0 0 8px; }
 .tf-settings-sub { font-size: 14px; color: var(--tf-muted); margin: 0 0 20px; line-height: 1.5; }
@@ -4843,6 +4973,191 @@ button.tp-item-row:focus-visible { outline: 2px solid var(--color-primary); outl
   .tf-glance-pick-label { white-space: normal; }
   .tf-glance-device { display: flex; }
   .tf-glance-device button { flex: 1; justify-content: center; }
+}
+
+/* ── Phone header: part of the page, not a floating card ──
+   It scrolls away with the page. Every page gets its title and buttons on a plain background.
+   Home only (the List view, the admin's Overview) gets a soft lime and lavender glow behind it, the date, a big greeting
+   with the name and a friendly line (headerQuips.js). The glow is a background image on the app shell, so it scrolls
+   with the page and never covers a card or a pop-up. */
+.tf-subnav-quip, .tf-title-phone { display: none; }
+@media (max-width: 760px) {
+  /* Home glow: bright blobs going round the colour wheel (lime, mint, sky, lavender, so they never mix to grey),
+     blurred together like a mesh gradient, with a fine frosted grain on top. The shell is its own stacking context,
+     so both layers sit behind every card, button and pop-up. */
+  .tf-app-shell.is-home { position: relative; isolation: isolate; overflow-x: clip; }
+  .tf-app-shell.is-home::before,
+  .tf-app-shell.is-home::after {
+    content: ''; position: absolute; z-index: -1; pointer-events: none;
+    -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 60%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 0, #000 60%, transparent 100%);
+  }
+  .tf-app-shell.is-home::before {
+    top: -40px; left: -48px; right: -48px; height: 620px;
+    background:
+      /* White with one soft lime glow, like a light behind frosted glass: a deeper lime centre, bright lime around
+         it, a pale lime halo that melts into white, and white in the top-left corner and toward the sheet below. */
+      radial-gradient(ellipse 160px 130px at 64% 200px, rgba(158, 198, 22, 0.85), rgba(158, 198, 22, 0)),
+      radial-gradient(ellipse 280px 240px at 62% 195px, rgba(214, 243, 56, 1), rgba(214, 243, 56, 0)),
+      radial-gradient(circle 170px at 0% 20px, rgba(255, 255, 255, 1), rgba(255, 255, 255, 0)),
+      radial-gradient(ellipse 420px 330px at 60% 185px, rgba(238, 251, 176, 0.95), rgba(238, 251, 176, 0)),
+      linear-gradient(#ffffff, #ffffff);
+    filter: blur(28px) saturate(110%);
+  }
+  .tf-app-shell.is-home::after {
+    top: 0; left: 0; right: 0; height: 580px; opacity: 0.32; mix-blend-mode: soft-light;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+    background-size: 180px 180px;
+  }
+  :root[data-theme="dark"] .tf-app-shell.is-home::before {
+    background:
+      radial-gradient(ellipse 160px 130px at 64% 200px, rgba(150, 196, 24, 0.6), rgba(150, 196, 24, 0)),
+      radial-gradient(ellipse 280px 240px at 62% 195px, rgba(196, 232, 40, 0.36), rgba(196, 232, 40, 0)),
+      radial-gradient(ellipse 420px 330px at 60% 185px, rgba(196, 232, 40, 0.14), rgba(196, 232, 40, 0));
+    filter: blur(40px) saturate(120%);
+  }
+  :root[data-theme="dark"] .tf-app-shell.is-home::after { opacity: 0.45; mix-blend-mode: overlay; }
+
+  /* Frosted glass on the glow: the white tiles and action buttons of Home let the colour through.
+     Written as :not([data-theme="dark"]) so scripts/build-dark-theme.mjs does not mirror them; dark has its own rules below. */
+  :root:not([data-theme="dark"]) .tf-app-shell.is-home .tf-stat-mini:not(.tone-ink),
+  :root:not([data-theme="dark"]) .tf-app-shell.is-home .tf-dashboard-actions .btn-ghost {
+    background: rgba(255, 255, 255, 0.5) !important; border-color: rgba(255, 255, 255, 0.85) !important;
+    -webkit-backdrop-filter: blur(22px) saturate(170%); backdrop-filter: blur(22px) saturate(170%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 12px 30px -16px rgba(70, 60, 140, 0.3) !important;
+  }
+  :root:not([data-theme="dark"]) .tf-app-shell.is-home .tf-stat-mini:not(.tone-ink) .tf-stat-mini-icon:not([style]) { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8); }
+  :root:not([data-theme="dark"]) .tf-app-shell.is-home .tf-stat-mini.tone-ink {
+    background: rgba(17, 17, 20, 0.86) !important; border-color: rgba(255, 255, 255, 0.14) !important;
+    -webkit-backdrop-filter: blur(22px) saturate(150%); backdrop-filter: blur(22px) saturate(150%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 16px 34px -16px rgba(17, 17, 20, 0.55) !important;
+  }
+  :root[data-theme="dark"] .tf-app-shell.is-home .tf-stat-mini,
+  :root[data-theme="dark"] .tf-app-shell.is-home .tf-dashboard-actions .btn-ghost {
+    background: rgba(28, 28, 34, 0.48) !important; border-color: rgba(255, 255, 255, 0.1) !important;
+    -webkit-backdrop-filter: blur(22px) saturate(150%); backdrop-filter: blur(22px) saturate(150%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07) !important;
+  }
+
+  .tf-subnav,
+  .tf-subnav.is-scrolled,
+  :root[data-theme] .tf-subnav,
+  :root[data-theme] .tf-subnav.is-scrolled {
+    position: relative !important; top: auto !important; z-index: auto !important; transform: none !important;
+    margin: 0 !important; min-height: 0 !important;
+    padding: calc(14px + env(safe-area-inset-top)) 18px 6px !important;
+    border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
+    background: transparent !important;
+    -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+    display: grid !important; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+    column-gap: 12px; row-gap: 2px;
+  }
+  .tf-subnav > div:first-child { display: contents !important; }
+  .tf-subnav .tf-subnav-title {
+    grid-column: 1; grid-row: 1; display: block; min-width: 0;
+    font-size: 27px !important; line-height: 1.12; letter-spacing: -0.025em !important;
+    white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere;
+  }
+  .tf-subnav .tf-subnav-actions { grid-column: 2; grid-row: 1; align-self: center; gap: 8px !important; }
+  .tf-subnav-quip {
+    grid-column: 1 / -1; display: flex; align-items: center; gap: 7px; margin: 6px 0 0;
+    font-size: 15px; line-height: 1.35; font-weight: 450; color: var(--tf-muted);
+  }
+  .tf-subnav .tf-head-overdue { grid-column: 1 / -1; justify-self: start; margin: 8px 0 0 !important; }
+
+  /* Home: date on the top row beside the buttons, then the greeting across the full width. */
+  .tf-subnav.is-home .tf-subnav-date {
+    grid-column: 1; grid-row: 1; display: block; margin: 0 !important;
+    font-size: 13px !important; font-weight: 600 !important; letter-spacing: 0.04em; text-transform: uppercase; color: var(--tf-muted) !important;
+  }
+  .tf-subnav.is-home .tf-subnav-title { grid-column: 1 / -1; grid-row: 2; margin-top: 14px; font-size: 32px !important; }
+  .tf-subnav.is-home .tf-subnav-quip { grid-row: 3; }
+  .tf-subnav.is-home .tf-head-overdue { display: none !important; } /* the Overdue tile right below says it */
+  /* Board and Calendar: their own name instead of the greeting. */
+  .tf-subnav:not(.is-home) .tf-title-greeting { display: none; }
+  .tf-subnav:not(.is-home) .tf-title-phone { display: inline; }
+  .tf-subnav-name { color: var(--tf-text); }
+  :root[data-theme="dark"] .tf-subnav-name { color: var(--tf-text); }
+
+  /* The round buttons become small glass discs on the glow. */
+  .tf-subnav .tf-subnav-actions > .btn-icon,
+  .tf-subnav .tf-subnav-actions > .tf-theme-toggle {
+    background: rgba(255, 255, 255, 0.55) !important; border: 1px solid rgba(255, 255, 255, 0.8) !important;
+    -webkit-backdrop-filter: blur(14px) saturate(160%); backdrop-filter: blur(14px) saturate(160%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 4px 14px -6px rgba(40, 50, 90, 0.25) !important;
+  }
+  :root[data-theme="dark"] .tf-subnav .tf-subnav-actions > .btn-icon,
+  :root[data-theme="dark"] .tf-subnav .tf-subnav-actions > .tf-theme-toggle {
+    background: rgba(255, 255, 255, 0.07) !important; border-color: rgba(255, 255, 255, 0.12) !important; box-shadow: none !important;
+  }
+  .employee-dashboard-content, .admin-dashboard-content { padding-top: 10px !important; }
+
+  /* Home: a taller coloured header that stays put, and a white sheet with rounded top corners holding everything else.
+     Scrolling slides the sheet up over the header until the whole screen is white. The glow is fixed to the screen so
+     the header keeps its colour while the sheet covers it. */
+  .tf-app-shell.is-home::before, .tf-app-shell.is-home::after { position: fixed; }
+  :root[data-theme] .tf-subnav.is-home,
+  :root[data-theme] .tf-subnav.is-home.is-scrolled,
+  .tf-subnav.is-home {
+    position: sticky !important; top: 0 !important; z-index: 0 !important;
+    padding-bottom: 44px !important;
+    /* A tall lime area: about 40% of the screen. The date and buttons stay at the top; the greeting sits at the bottom,
+       just above the white sheet. */
+    min-height: max(320px, calc(40dvh / var(--tf-zoom))) !important;
+    grid-template-rows: auto 1fr auto; align-content: stretch;
+  }
+  .tf-subnav.is-home .tf-subnav-title { margin-top: 30px; align-self: end; }
+  .tf-subnav.is-home .tf-subnav-quip { margin-top: 10px; }
+  .tf-app-shell.is-home main > .tf-dashboard-actions,
+  .tf-app-shell.is-home .employee-dashboard-content,
+  .tf-app-shell.is-home .admin-dashboard-content { position: relative; z-index: 1; background: #ffffff; }
+  .tf-app-shell.is-home main > .tf-dashboard-actions { margin-top: -22px; padding-top: 18px !important; border-radius: 28px 28px 0 0; }
+  .tf-app-shell.is-home main > .tf-dashboard-actions.is-phone-hidden { display: none !important; }
+  .tf-app-shell.is-home .employee-dashboard-content,
+  .tf-app-shell.is-home .admin-dashboard-content {
+    flex: 1 0 auto; min-height: calc(100dvh / var(--tf-zoom)); padding-top: 20px !important;
+  }
+  /* Without an action row above it, the content itself is the sheet: it overlaps the header and has the round top. */
+  .tf-app-shell.is-home main > .tf-subnav + .employee-dashboard-content,
+  .tf-app-shell.is-home main > .tf-subnav + .admin-dashboard-content,
+  .tf-app-shell.is-home main > .tf-subnav + .tf-dashboard-actions.is-phone-hidden + .employee-dashboard-content {
+    margin-top: -22px; border-radius: 28px 28px 0 0; box-shadow: 0 -10px 30px -18px rgba(40, 40, 80, 0.28);
+  }
+  /* On the white sheet the tiles are plain white cards again, not frosted glass. */
+  :root:not([data-theme="dark"]) .tf-app-shell.is-home .tf-stat-mini:not(.tone-ink),
+  :root:not([data-theme="dark"]) .tf-app-shell.is-home .tf-dashboard-actions .btn-ghost {
+    background: #ffffff !important; border-color: #ebebe6 !important;
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+    box-shadow: 0 10px 24px -20px rgba(17, 17, 20, 0.35) !important;
+  }
+  :root:not([data-theme="dark"]) .tf-app-shell.is-home .tf-stat-mini.tone-ink {
+    background: #111114 !important; border-color: #111114 !important; -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  /* The home header glass: a fine grain over the glow and a faint highlight along the top-left. */
+  .tf-subnav.is-home::before {
+    content: ''; position: absolute; inset: 0 0 -24px; z-index: -1; pointer-events: none;
+    background:
+      url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='100%' height='100%' filter='url(%23g)' opacity='0.22'/></svg>"),
+      linear-gradient(125deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0) 30%);
+    background-size: 160px 160px, auto;
+  }
+  :root[data-theme="dark"] .tf-subnav.is-home::before {
+    background:
+      url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='100%' height='100%' filter='url(%23g)' opacity='0.22'/></svg>"),
+      linear-gradient(125deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0) 32%);
+    background-size: 160px 160px, auto;
+  }
+  /* The round buttons as clear glass discs: see-through, a bright rim and a highlight along the top. */
+  :root:not([data-theme="dark"]) .tf-subnav.is-home .tf-subnav-actions > .btn-icon,
+  :root:not([data-theme="dark"]) .tf-subnav.is-home .tf-subnav-actions > .tf-theme-toggle {
+    background: linear-gradient(160deg, rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.22)) !important;
+    border: 1px solid rgba(255, 255, 255, 0.95) !important;
+    -webkit-backdrop-filter: blur(16px) saturate(180%); backdrop-filter: blur(16px) saturate(180%);
+    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 1), inset 0 -6px 10px -6px rgba(120, 150, 0, 0.25), 0 6px 18px -8px rgba(60, 80, 0, 0.35) !important;
+  }
+  :root[data-theme="dark"] .tf-app-shell.is-home main > .tf-dashboard-actions,
+  :root[data-theme="dark"] .tf-app-shell.is-home .employee-dashboard-content,
+  :root[data-theme="dark"] .tf-app-shell.is-home .admin-dashboard-content { background: var(--tf-page); }
 }
 
 /* The TaskFlow "Tf" logo as an icon (TaskFlowMark.jsx): a see-through copy of the logo used as a mask, so it is

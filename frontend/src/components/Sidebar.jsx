@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Hash, PanelLeftClose, PanelLeftOpen, LayoutDashboard, CheckSquare, LogOut, Users, FolderKanban, Settings, Timer, MessageCircle, FolderOpen, PenLine, Menu, ChevronLeft, CalendarOff, UsersRound, Video, ClipboardCheck, ClipboardList } from 'lucide-react';
 import UserAvatar from './UserAvatar';
+import MobileTabBar from './MobileTabBar';
 import { useAuth } from '../AuthContext';
 import { useChatUnread } from '../useChatUnread';
 import { useChatPeople } from '../useChatPeople';
@@ -116,7 +117,7 @@ function NavRow({ chat, active, faces, children }) {
   return <div className={`taskflow-nav-chat${active ? ' is-active' : ''}`}>{children}{faces}</div>;
 }
 
-export default function Sidebar({ active, onNav, role = 'admin', reviewCount = 0 }) {
+export default function Sidebar({ active, page, onNav, onNewTask, onOpenAI, role = 'admin', reviewCount = 0 }) {
   const { profile, signOut } = useAuth();
   const chatUnread = useChatUnread(!!profile);
   const chatPeople = useChatPeople(!!profile);
@@ -187,8 +188,24 @@ export default function Sidebar({ active, onNav, role = 'admin', reviewCount = 0
     navigate('chat');
   };
 
+  // Phone app bar: Tasks and Chat sit on the bar itself, Home is the dashboard; every other page goes in its Menu.
+  const homeId = isEmployee ? 'tasks' : 'overview';
+  const tabBarMenu = navItems.filter((n) => !['tasks', 'chat', homeId].includes(n.id));
+
   return (
     <>
+    <MobileTabBar
+      page={page || active}
+      homeId={homeId}
+      menuItems={tabBarMenu}
+      profile={profile}
+      onNav={onNav}
+      onNewTask={onNewTask}
+      onOpenAI={onOpenAI}
+      onSignOut={signOut}
+      chatUnread={chatUnread}
+      reviewCount={reviewCount}
+    />
     <button
       type="button"
       className="taskflow-mobile-menu-trigger"

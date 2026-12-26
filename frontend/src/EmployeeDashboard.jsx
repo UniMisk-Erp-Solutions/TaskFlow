@@ -29,6 +29,7 @@ import MeetingTable from './components/MeetingTable';
 import TimerAnalytics from './components/TimerAnalytics';
 import { useTaskTimers } from './useTaskTimers';
 import { useStickyHeader } from './useStickyHeader';
+import { homeQuip } from './headerQuips';
 import AiChat from './components/AiChat';
 import CalenderView from './components/CalenderView';
 import NotificationSettings from './components/NotificationSettings';
@@ -129,7 +130,7 @@ export default function EmployeeDashboard({ role = 'employee' }) {
     [allTasks, isManager, profile?.id],
   );
   const taskTimers = useTaskTimers();
-  const subnavClass = useStickyHeader(); // the top bar stays pinned; on phones it slides away while scrolling down
+  const subnavClass = useStickyHeader(); // the top bar stays pinned on wider screens; on phones it scrolls away with the page
   const glanceTiles = useGlanceTiles(isManager ? 'manager' : 'employee'); // the boxes chosen in Settings, for this screen size
   const refreshTimers = taskTimers.refetch;
   const [refreshKey, setRefreshKey] = useState(0); // bumping it remounts the open tab so every tab reloads its own data
@@ -255,24 +256,35 @@ export default function EmployeeDashboard({ role = 'employee' }) {
   };
 
   const isTaskView = TASK_VIEW_PAGES.includes(page);
-  const pageTitle = isTaskView
-    ? `${greeting()}, ${profile?.full_name?.split(' ')[0] || 'there'}`
-    : PAGE_TITLES[page] || 'Notifications';
+  const firstName = profile?.full_name?.split(' ')[0] || 'there';
+  const pageTitle = PAGE_TITLES[page] || 'Notifications';
+  // Home is the List view. On phones only Home gets the glow, the big greeting and a friendly line (headerQuips.js);
+  // Board and Calendar show their own name there instead of the greeting.
+  const isHome = page === 'tasks';
+  const quip = isHome ? homeQuip() : '';
   const showActionRow = !['profile', 'chat', 'files', 'whiteboard', 'leave', 'notifications'].includes(page) && !isManagerPage;
 
   return (
-    <div className="tf-app-shell" style={{ minHeight: 'calc(100vh / var(--tf-zoom, 1))', display: 'flex' }}>
-      <Sidebar active={navItemFor(page)} onNav={navigateToPage} role={role} reviewCount={waitingForMe} />
+    <div className={`tf-app-shell${isHome ? ' is-home' : ''}`} style={{ minHeight: 'calc(100vh / var(--tf-zoom, 1))', display: 'flex' }}>
+      <Sidebar active={navItemFor(page)} page={page} onNav={navigateToPage} onNewTask={() => launchTaskForm()} onOpenAI={() => setShowAI(true)} role={role} reviewCount={waitingForMe} />
       <main style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
         {/* The same top bar as the admin dashboard: title (with the date on My Tasks) on the left, round actions on the right. */}
-        <div className={subnavClass}>
+        <div className={`${subnavClass}${isHome ? ' is-home' : ''}`}>
           <div>
-            <h1 className="tf-subnav-title">{pageTitle}</h1>
+            <h1 className="tf-subnav-title">
+              {isTaskView ? (
+                <>
+                  <span className="tf-title-greeting">{greeting()}, <span className="tf-subnav-name">{firstName}</span></span>
+                  {!isHome && <span className="tf-title-phone">{page === 'kanban' ? 'Board' : 'Calendar'}</span>}
+                </>
+              ) : pageTitle}
+            </h1>
             {isTaskView && (
               <span className="tf-subnav-date">{new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</span>
             )}
             {/* The overdue count is only useful where tasks are worked on: the List, Board and Calendar views of Tasks. */}
             {OVERDUE_PAGES.includes(page) && stats.overdue > 0 && !(page === 'tasks' && glanceTiles.some((t) => t.id === 'overdue')) && <span className="tf-head-overdue">{stats.overdue} overdue</span>}
+            {quip && <p className="tf-subnav-quip">{quip}</p>}
           </div>
           <div className="tf-subnav-actions" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             {/* Hidden where the same count already shows: Approvals itself, and the Needs your approval tile on the task list. */}
@@ -299,15 +311,16 @@ export default function EmployeeDashboard({ role = 'employee' }) {
 
         {/* Action buttons in their own row below the bar, as on the admin dashboard. */}
         {showActionRow && (
-          <div className="tf-dashboard-actions tf-admin-actions">
+          // On the phone home every button here is in the app bar instead, so the row is hidden there (is-phone-hidden).
+          <div className={`tf-dashboard-actions tf-admin-actions${isHome ? ' is-phone-hidden' : ''}`}>
             {isTaskView && <TaskViewSwitch page={page} onChange={navigateToPage} />}
             {isManager && page !== 'meetings' ? (
-              <button className="btn btn-ghost btn-sm" type="button" onClick={() => launchTaskForm({ assign: true })} disabled={!managerData.memberIds.length} title="Give a task to someone in your teams">
+              <button className="btn btn-ghost btn-sm tf-assign-team-btn" type="button" onClick={() => launchTaskForm({ assign: true })} disabled={!managerData.memberIds.length} title="Give a task to someone in your teams">
                 <UsersRound size={13} /> <span className="tf-btn-label">Assign to team</span>
               </button>
             ) : !isTaskView && <span className="tf-actions-spacer" aria-hidden="true" />}
             {page !== 'meetings' && (
-              <button className="btn btn-primary btn-sm" type="button" style={{ fontWeight: 700 }} onClick={() => launchTaskForm()}>
+              <button className="btn btn-primary btn-sm tf-new-task-btn" type="button" style={{ fontWeight: 700 }} onClick={() => launchTaskForm()}>
                 <Plus size={13} strokeWidth={3} /> New Task
               </button>
             )}
