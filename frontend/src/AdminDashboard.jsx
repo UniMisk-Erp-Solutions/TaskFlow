@@ -31,6 +31,7 @@ import TimerAnalytics from './components/TimerAnalytics';
 import { useProjects } from './useProjects';
 import { useTaskTimers } from './useTaskTimers';
 import { useStickyHeader } from './useStickyHeader';
+import { homeQuip } from './headerQuips';
 import api from './api';
 import { preloadGoogleScript } from './lib/googleCalendar';
 import ProfilePage from './components/ProfilePage';
@@ -82,7 +83,7 @@ export default function AdminDashboard() {
 
   const { projects, archivedProjects, refetch: refetchProjects, createProject, updateProject, archiveProject, restoreProject, getProgress, loading: projectsLoading } = useProjects();
   const taskTimers = useTaskTimers();
-  const subnavClass = useStickyHeader(); // the top bar stays pinned; on phones it slides away while scrolling down
+  const subnavClass = useStickyHeader(); // the top bar stays pinned on wider screens; on phones it scrolls away with the page
   const glanceTiles = useGlanceTiles('admin'); // the boxes this person chose in Settings, for this screen size
   const refreshTimers = taskTimers.refetch;
   const [refreshKey, setRefreshKey] = useState(0); // bumping it remounts the open tab so every tab reloads its own data
@@ -100,6 +101,8 @@ export default function AdminDashboard() {
 
   const routeSegment = pathname.split('/').filter(Boolean).at(-1);
   const page = routeSegment === 'calendar' ? 'calender' : routeSegment === 'settings' ? 'notifications' : routeSegment;
+  // Overview is the home screen: on phones only it gets the glow, the big greeting and a friendly line (headerQuips.js).
+  const quip = page === 'overview' ? homeQuip() : '';
   const validPages = ['overview', 'tasks', 'meetings', 'kanban', 'timer', 'calender', 'projects', 'users', 'chat', 'files', 'whiteboard', 'leave', 'notifications', 'profile'];
   const [showForm, setShowForm] = useState(false);
   const [showMeetingForm, setShowMeetingForm] = useState(false);
@@ -271,13 +274,14 @@ export default function AdminDashboard() {
   }
 
   return (
-    <div className="tf-app-shell" style={{ display: 'flex', minHeight: 'calc(100vh / var(--tf-zoom, 1))' }}>
-      <Sidebar active={navItemFor(page)} onNav={navigateToPage} />
+    <div className={`tf-app-shell${page === 'overview' ? ' is-home' : ''}`} style={{ display: 'flex', minHeight: 'calc(100vh / var(--tf-zoom, 1))' }}>
+      <Sidebar active={navItemFor(page)} page={page} onNav={navigateToPage} onNewTask={() => launchTaskForm()} onOpenAI={() => setShowAI(true)} />
 
       <main style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-        <div className={subnavClass}>
+        <div className={`${subnavClass}${page === 'overview' ? ' is-home' : ''}`}>
           <div>
             <span
+              className="tf-subnav-title"
               style={{
                 fontFamily: 'var(--font-display)',
                 fontSize: 21,
@@ -286,13 +290,14 @@ export default function AdminDashboard() {
                 color: 'var(--tf-text)',
               }}
             >
-              {page === 'overview' ? `Good ${hour()}, ${profile?.full_name?.split(' ')[0] || 'Admin'}` : PAGE_TITLES[page]}
+              {page === 'overview' ? <>Good {hour()}, <span className="tf-subnav-name">{profile?.full_name?.split(' ')[0] || 'Admin'}</span></> : PAGE_TITLES[page]}
             </span>
             {page === 'overview' && (
-              <span style={{ fontSize: 15, color: 'var(--tf-muted)', marginLeft: 12, fontWeight: 400 }}>
+              <span className="tf-subnav-date" style={{ fontSize: 15, color: 'var(--tf-muted)', marginLeft: 12, fontWeight: 400 }}>
                 {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
               </span>
             )}
+            {quip && <p className="tf-subnav-quip">{quip}</p>}
           </div>
 
           <div className="tf-subnav-actions" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -376,7 +381,7 @@ export default function AdminDashboard() {
             </button>
             )}
             {page !== 'meetings' && (
-              <button className="btn btn-primary btn-sm" type="button" style={{ fontWeight: 700 }} onClick={() => launchTaskForm()}>
+              <button className="btn btn-primary btn-sm tf-new-task-btn" type="button" style={{ fontWeight: 700 }} onClick={() => launchTaskForm()}>
               <Plus size={13} strokeWidth={3} /> New Task
             </button>
             )}
