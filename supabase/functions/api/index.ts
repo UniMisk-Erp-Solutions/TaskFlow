@@ -5,7 +5,7 @@ import {
   type GhFetch, type GithubHooks,
 } from "./github.ts";
 import { accessState, TRIAL_DAYS, validateInquiry, type OrgBilling } from "./billing.ts";
-import { checkinDayError, HABIT_HISTORY_DAYS, HABIT_LIMIT, parseHabitInput, parseHierarchy } from "./habits.ts";
+import { checkinDayError, HABIT_HISTORY_DAYS, HABIT_LIMIT, parseCheckinValue, parseHabitInput, parseHierarchy, type HabitKind } from "./habits.ts";
 import {
   ACCESS_TOKEN_TTL_S, authServerMetadata, GRANT_TTL_S, handleRpc, isAllowedRedirectUri, MCP_SCOPE, pkceMatches,
   protectedResourceMetadata, randomToken, REFRESH_TOKEN_TTL_S, sha256Hex, validateRegistration, wwwAuthenticate,
@@ -91,6 +91,25 @@ function pushAllows(prefs: Record<string, unknown> | null, category: PushCategor
   if (category === "meeting_update") return !!prefs.notify_meeting_updates;
   if (category === "chat_message") return true; // chat follows the master push switch
   return false;
+}
+
+// { admin|manager|employee: { split, desktop: [hidden tile ids], phone: [hidden tile ids] } }; null clears it.
+function cleanDashboardTiles(raw: unknown): Record<string, unknown> | null | undefined {
+  if (raw === null) return null;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const ids = (v: unknown) =>
+    Array.isArray(v)
+      ? [...new Set(v.filter((x): x is string => typeof x === "string" && /^[a-z0-9-]{1,40}$/.test(x)))].slice(0, 30)
+      : [];
+  const out: Record<string, unknown> = {};
+  for (const board of ["admin", "manager", "employee"]) {
+    const v = (raw as Record<string, unknown>)[board];
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      const layout = v as Record<string, unknown>;
+      out[board] = { split: layout.split === true, desktop: ids(layout.desktop), phone: ids(layout.phone) };
+    }
+  }
+  return out;
 }
 
 async function getOrCreatePushPrefs(userId: string) {
@@ -237,13 +256,20 @@ async function handleNotificationRoutes(
       "notify_task_updates",
       "notify_meeting_updates",
     ] as const;
-    const next: Record<string, boolean | string> = { updated_at: new Date().toISOString() };
+    const next: Record<string, unknown> = { updated_at: new Date().toISOString() };
     let hasAny = false;
     for (const k of allowed) {
       if (Object.prototype.hasOwnProperty.call(body, k)) {
         next[k] = !!body[k];
         hasAny = true;
       }
+    }
+    // Which "at a glance" boxes the person hides on their dashboard, per portal, with an optional separate phone set.
+    if (Object.prototype.hasOwnProperty.call(body, "dashboard_tiles")) {
+      const tiles = cleanDashboardTiles(body.dashboard_tiles);
+      if (tiles === undefined) return jsonPush({ error: "dashboard_tiles must be an object" }, 400);
+      next.dashboard_tiles = tiles;
+      hasAny = true;
     }
     await getOrCreatePushPrefs(userId);
     if (!hasAny) {
@@ -3458,12 +3484,14 @@ async function orgSetup(orgId: string): Promise<{ kind: "team" | "personal"; hie
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Personal portal: habit tracker. Each person sees and changes only their own habits.
-//   GET    /habits?days=N          habits + check-ins of the last N days (default 35)
-//   POST   /habits                 add one { name, icon, category, catalog_key? }
-//   DELETE /habits/:id             remove one (and its check-ins)
-//   PUT    /habits/:id/checkins/:day     tick a day
-//   DELETE /habits/:id/checkins/:day     untick it
+//   GET    /habits?days=N          habits + what was logged in the last N days (default 35), as log: { "YYYY-MM-DD": value }
+//   POST   /habits                 add one { name, icon, category, catalog_key?, kind, goal?, unit?, color? }
+//   DELETE /habits/:id             remove one (and everything logged for it)
+//   PUT    /habits/:id/checkins/:day   log a day { value } (1 for yes/no, the amount, or a 1–5 mood; 0 clears it)
+//   DELETE /habits/:id/checkins/:day   clear a day
 // ─────────────────────────────────────────────────────────────────────────────
+const HABIT_COLUMNS = "id, name, icon, category, catalog_key, kind, unit, goal, color, position, created_at";
+
 async function handleHabits(req: Request, path: string) {
   if (path !== "/habits" && !path.startsWith("/habits/")) return null;
   const auth = await requireAuth(req);
@@ -3475,18 +3503,18 @@ async function handleHabits(req: Request, path: string) {
     const days = Math.min(HABIT_HISTORY_DAYS, Math.max(1, Number.isFinite(asked) ? Math.floor(asked) : 35));
     const since = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
     const [{ data: habits, error }, { data: checkins, error: cErr }] = await Promise.all([
-      supabase.from("habits").select("id, name, icon, category, catalog_key, position, created_at")
+      supabase.from("habits").select(HABIT_COLUMNS)
         .eq("profile_id", user.id).order("position", { ascending: true }).order("created_at", { ascending: true }),
-      supabase.from("habit_checkins").select("habit_id, day").eq("profile_id", user.id).gte("day", since),
+      supabase.from("habit_checkins").select("habit_id, day, value").eq("profile_id", user.id).gte("day", since).limit(20_000),
     ]);
     if (error || cErr) return json({ error: (error || cErr)!.message }, 500);
-    const byHabit = new Map<string, string[]>();
+    const logs = new Map<string, Record<string, number>>();
     for (const c of (checkins || []) as any[]) {
-      const list = byHabit.get(c.habit_id) || [];
-      list.push(c.day);
-      byHabit.set(c.habit_id, list);
+      const log = logs.get(c.habit_id) || {};
+      log[c.day] = c.value ?? 1;
+      logs.set(c.habit_id, log);
     }
-    return json({ habits: (habits || []).map((h: any) => ({ ...h, checkins: (byHabit.get(h.id) || []).sort() })), since });
+    return json({ habits: (habits || []).map((h: any) => ({ ...h, log: logs.get(h.id) || {} })), since });
   }
 
   if (path === "/habits" && req.method === "POST") {
@@ -3496,12 +3524,12 @@ async function handleHabits(req: Request, path: string) {
     if ((count ?? 0) >= HABIT_LIMIT) return json({ error: `You can track up to ${HABIT_LIMIT} habits.` }, 400);
     const { data, error } = await supabase.from("habits")
       .insert({ ...parsed.fields, profile_id: user.id, position: count ?? 0 })
-      .select("id, name, icon, category, catalog_key, position, created_at").single();
+      .select(HABIT_COLUMNS).single();
     if (error) {
       if ((error as any).code === "23505") return json({ error: "You are already tracking that habit." }, 409);
       return json({ error: error.message }, 400);
     }
-    return json({ ...data, checkins: [] }, 201);
+    return json({ ...data, log: {} }, 201);
   }
 
   const one = path.match(/^\/habits\/([0-9a-f-]{36})$/i);
@@ -3517,13 +3545,20 @@ async function handleHabits(req: Request, path: string) {
     const [, habitId, day] = tick;
     const dayErr = checkinDayError(day);
     if (dayErr) return json({ error: dayErr }, 400);
-    const { data: habit } = await supabase.from("habits").select("id").eq("id", habitId).eq("profile_id", user.id).maybeSingle();
+    const { data: habit } = await supabase.from("habits").select("id, kind").eq("id", habitId).eq("profile_id", user.id).maybeSingle();
     if (!habit) return json({ error: "Habit not found." }, 404);
-    const { error } = req.method === "PUT"
-      ? await supabase.from("habit_checkins").upsert({ habit_id: habitId, profile_id: user.id, day }, { onConflict: "habit_id,day", ignoreDuplicates: true })
+    let value = 0;
+    if (req.method === "PUT") {
+      const body = await parseBody(req) as any;
+      const parsed = parseCheckinValue(habit.kind as HabitKind, body?.value);
+      if ("error" in parsed) return json({ error: parsed.error }, 400);
+      value = parsed.value;
+    }
+    const { error } = value > 0
+      ? await supabase.from("habit_checkins").upsert({ habit_id: habitId, profile_id: user.id, day, value }, { onConflict: "habit_id,day" })
       : await supabase.from("habit_checkins").delete().eq("habit_id", habitId).eq("profile_id", user.id).eq("day", day);
     if (error) return json({ error: error.message }, 400);
-    return json({ ok: true, habit_id: habitId, day, done: req.method === "PUT" });
+    return json({ ok: true, habit_id: habitId, day, value });
   }
 
   return json({ error: "Not found" }, 404);

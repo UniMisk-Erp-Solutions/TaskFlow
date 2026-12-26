@@ -28,6 +28,11 @@ create table if not exists public.habits (
   icon        text not null default '✅' check (char_length(icon) <= 16),
   category    text not null default 'Custom' check (char_length(category) <= 30),
   catalog_key text check (char_length(catalog_key) <= 40),   -- null for habits the person typed in themselves
+  -- check = done or not · count = an amount against a daily goal (8 glasses) · mood = a 1-5 scale filled with emoji
+  kind        text not null default 'check' check (kind in ('check', 'count', 'mood')),
+  unit        text not null default '' check (char_length(unit) <= 16),
+  goal        integer not null default 1 check (goal between 1 and 10000),
+  color       text not null default 'terracotta' check (char_length(color) <= 20),
   position    integer not null default 0,
   created_at  timestamptz not null default now()
 );
@@ -39,6 +44,7 @@ create table if not exists public.habit_checkins (
   habit_id    uuid not null references public.habits(id) on delete cascade,
   profile_id  uuid not null references public.profiles(id) on delete cascade,
   day         date not null,
+  value       integer not null default 1 check (value between 1 and 100000),   -- 1 for check, the amount for count, 1-5 for mood
   created_at  timestamptz not null default now(),
   primary key (habit_id, day)
 );

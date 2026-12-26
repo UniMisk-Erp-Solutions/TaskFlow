@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ChevronDown, ChevronRight, Plus, RefreshCw, Sparkles, ListChecks, Clock, CheckCircle2, AlertTriangle, ClipboardCheck, UsersRound } from 'lucide-react';
+import { ChevronDown, ChevronRight, Plus, RefreshCw, UsersRound } from 'lucide-react';
+import TaskFlowMark from './components/TaskFlowMark';
+import { useGlanceTiles } from './dashboardTiles';
 import OverviewHighlights from './components/OverviewHighlights';
 import MiniStat from './components/MiniStat';
 import TaskViewSwitch, { TASK_VIEW_PAGES, navItemFor } from './components/TaskViewSwitch';
@@ -18,7 +20,6 @@ import ThemeToggle from './components/ThemeToggle';
 import { useTasks } from './useTasks';
 import { useMeetings } from './useMeetings';
 import { useRealtime, useLiveRefresh } from './useRealtime';
-import AiFab from './components/AiFab';
 import TaskCard from './components/TaskCard';
 import TaskDetailModal from './components/TaskDetailModal';
 import MeetingDetailModal from './components/MeetingDetailModal';
@@ -129,6 +130,7 @@ export default function EmployeeDashboard({ role = 'employee' }) {
   );
   const taskTimers = useTaskTimers();
   const subnavClass = useStickyHeader(); // the top bar stays pinned; on phones it slides away while scrolling down
+  const glanceTiles = useGlanceTiles(isManager ? 'manager' : 'employee'); // the boxes chosen in Settings, for this screen size
   const refreshTimers = taskTimers.refetch;
   const [refreshKey, setRefreshKey] = useState(0); // bumping it remounts the open tab so every tab reloads its own data
   const [refreshing, setRefreshing] = useState(false);
@@ -270,7 +272,7 @@ export default function EmployeeDashboard({ role = 'employee' }) {
               <span className="tf-subnav-date">{new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</span>
             )}
             {/* The overdue count is only useful where tasks are worked on: the List, Board and Calendar views of Tasks. */}
-            {OVERDUE_PAGES.includes(page) && stats.overdue > 0 && <span className="tf-head-overdue">{stats.overdue} overdue</span>}
+            {OVERDUE_PAGES.includes(page) && stats.overdue > 0 && !(page === 'tasks' && glanceTiles.some((t) => t.id === 'overdue')) && <span className="tf-head-overdue">{stats.overdue} overdue</span>}
           </div>
           <div className="tf-subnav-actions" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             {/* Hidden where the same count already shows: Approvals itself, and the Needs your approval tile on the task list. */}
@@ -287,7 +289,7 @@ export default function EmployeeDashboard({ role = 'employee' }) {
             )}
             <ThemeToggle />
             <button type="button" className="btn btn-ghost btn-sm btn-icon tf-header-ai-button" onClick={() => setShowAI(true)} aria-label="Open AI Assistant" title="AI Assistant">
-              <Sparkles size={20} strokeWidth={2.2} />
+              <TaskFlowMark size={18} />
             </button>
             <button type="button" className={`btn btn-ghost btn-sm btn-icon${refreshing ? ' tf-refresh-spin' : ''}`} onClick={refreshAll} disabled={refreshing} aria-label="Refresh" title="Refresh this page">
               <RefreshCw size={18} strokeWidth={2} />
@@ -328,13 +330,18 @@ export default function EmployeeDashboard({ role = 'employee' }) {
         {page === 'files' && <Suspense fallback={<div className="spinner" style={{ width: 22, height: 22 }} />}><FileExplorer key={refreshKey} /></Suspense>}
         {page === 'whiteboard' && <Suspense fallback={<div className="spinner" style={{ width: 22, height: 22 }} />}><WhiteboardPage key={refreshKey} /></Suspense>}
 
-        {page === 'tasks' && (
+        {page === 'tasks' && glanceTiles.length > 0 && (
         <div className="tf-stat-grid employee-stat-grid">
-          {isManager && <MiniStat label="Needs your approval" value={waitingForMe} icon={ClipboardCheck} tone="ink" onClick={() => navigateToPage('reviews')} />}
-          <MiniStat label="My tasks" value={stats.total} icon={ListChecks} tone={isManager ? 'white' : 'ink'} />
-          <MiniStat label="Pending" value={stats.pending} icon={Clock} tone="lavender" />
-          <MiniStat label="Completed" value={stats.completed} icon={CheckCircle2} tone="lime" />
-          <MiniStat label="Overdue" value={stats.overdue} icon={AlertTriangle} tone="rose" />
+          {glanceTiles.map((tile) => {
+            const data = {
+              'needs-approval': { value: waitingForMe, onClick: () => navigateToPage('reviews') },
+              'my-tasks': { value: stats.total },
+              pending: { value: stats.pending },
+              completed: { value: stats.completed },
+              overdue: { value: stats.overdue },
+            }[tile.id];
+            return <MiniStat key={tile.id} label={tile.label} icon={tile.icon} tone={tile.tone} {...data} />;
+          })}
         </div>
         )}
 
@@ -348,7 +355,7 @@ export default function EmployeeDashboard({ role = 'employee' }) {
               padding: '24px 28px',
             }}
           >
-            <NotificationSettings key={refreshKey} />
+            <NotificationSettings key={refreshKey} board={isManager ? 'manager' : 'employee'} />
           </div>
         )}
 
@@ -382,7 +389,7 @@ export default function EmployeeDashboard({ role = 'employee' }) {
           ) : tasks.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--tf-muted)' }}>
               <div style={{ fontSize: 15, marginBottom: 8 }}>No tasks assigned to you yet.</div>
-              <div style={{ fontSize: 13 }}>Create one with “Task”, or assign yourself plus teammates or admins.</div>
+              <div style={{ fontSize: 13 }}>Tap “New Task” to add one.</div>
             </div>
           ) : (
             <div>
@@ -408,6 +415,7 @@ export default function EmployeeDashboard({ role = 'employee' }) {
                 onClear={() => setMeetingFilters(MEETING_FILTERS)}
                 includeAssignee={allProfiles.length > 1}
                 assignees={allProfiles}
+                kind="meeting"
                 searchPlaceholder="Search meetings"
               />
             </div>
@@ -467,7 +475,6 @@ export default function EmployeeDashboard({ role = 'employee' }) {
       </div>
       </main>
 
-      {!showAI && <AiFab onOpen={() => setShowAI(true)} />}
 
       {showAI && <AiChat onClose={() => setShowAI(false)} />}
 

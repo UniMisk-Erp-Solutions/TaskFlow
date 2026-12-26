@@ -414,7 +414,7 @@ export default function MeetingDetailModal({
                 {canSubmit && (
                   <>
                     <div className="form-group" style={{ margin: 0 }}>
-                      <label className="form-label">What did you change / complete? (optional)</label>
+                      <label className="form-label">Note (optional)</label>
                       <textarea
                         className="input"
                         rows={3}
@@ -438,11 +438,11 @@ export default function MeetingDetailModal({
                 {canReview && (
                   <>
                     <div className="form-group" style={{ margin: 0 }}>
-                      <label className="form-label">Reviewer note (required to request changes)</label>
+                      <label className="form-label">Note</label>
                       <textarea
                         className="input"
                         rows={3}
-                        placeholder="Optional for approve · required when requesting changes…"
+                        placeholder="Required to request changes"
                         value={reviewNote}
                         onChange={(e) => setReviewNote(e.target.value)}
                       />

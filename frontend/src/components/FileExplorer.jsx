@@ -4,7 +4,7 @@ import { downloadFromApi, fetchFileBlob, fileErrorMessage, previewKind, saveBlob
 import FilePreviewModal from './FilePreviewModal';
 import {
   ChevronRight, Download, File as FileIcon, FileImage, FileText, FileArchive, FileVideo, FileAudio, FolderPlus,
-  Folder, Eye, Globe, Home, Info, Lock, Pencil, Search, Trash2, Upload, X, ArrowUp, FileSpreadsheet, History, Plus, FolderUp,
+  Folder, Globe, Home, Info, Lock, Pencil, Search, Trash2, Upload, X, ArrowUp, FileSpreadsheet, History, Plus, FolderUp,
   LayoutGrid, List as ListIcon, Shapes, Layers,
 } from 'lucide-react';
 import api from '../api';
@@ -386,10 +386,6 @@ export default function FileExplorer() {
     } else {
       void downloadFile(item);
     }
-  }
-
-  function previewOnly(item) {
-    setPreview({ path: `/drive/files/${item.id}/content`, name: item.name, contentType: item.content_type, size: item.size_bytes });
   }
 
   // Folder download: every file is fetched and packed into one ZIP in the browser (no server-side zipping needed).
@@ -833,7 +829,6 @@ export default function FileExplorer() {
       <>
         {(item.is_owner || isAdmin) && <button type="button" className="fx-icon-btn" onClick={() => showHistory(item)} aria-label={`History of ${item.name}`} title="History"><History size={15} /></button>}
         {isAdmin && item.details && <button type="button" className="fx-icon-btn" onClick={() => setProperties(item)} aria-label={`Properties of ${item.name}`} title="Properties"><Info size={15} /></button>}
-        {item.kind === 'file' && previewKind(item.content_type, item.name, item.size_bytes) && <button type="button" className="fx-icon-btn" onClick={() => previewOnly(item)} aria-label={`Preview ${item.name}`} title="Preview"><Eye size={15} /></button>}
         {item.kind === 'folder' && <button type="button" className="fx-icon-btn" onClick={() => downloadFolder(item)} aria-label={`Download ${item.name} as ZIP`} title="Download folder as ZIP"><Download size={15} /></button>}
         {item.kind === 'file' && <button type="button" className="fx-icon-btn" onClick={() => downloadFile(item)} aria-label={`Download ${item.name}`} title="Download"><Download size={15} /></button>}
         {item.is_owner && <button type="button" className="fx-icon-btn" onClick={() => openEdit(item)} aria-label={`Edit ${item.name}`} title="Edit name and access"><Pencil size={15} /></button>}
@@ -951,9 +946,6 @@ export default function FileExplorer() {
               <button type="button" onClick={() => showHistory(null)}>Show all</button>
             </div>
           )}
-          <p className="fx-activity-note">{isAdmin
-            ? 'You see the activity of your own items and of items that are public. Private items of other people are never shown to administrators.'
-            : 'You see the activity of your own files and folders, including private ones.'}</p>
           <div className="fx-list" role="table" aria-label="Activity log">
             <div className="fx-act-row fx-head" role="row"><span>When</span><span>Who</span><span>Action</span><span>Item</span><span>Details</span></div>
             {activityLoading ? <div className="fx-empty"><span className="spinner" /></div> : activityPaging.pageItems.map((entry) => (
@@ -1096,9 +1088,6 @@ export default function FileExplorer() {
               <div><dt>Modified</dt><dd>{formatExact(properties.details.updated_at)}</dd></div>
               {properties.kind === 'file' && <div><dt>Accessed</dt><dd>{properties.details.last_accessed_at ? `${formatExact(properties.details.last_accessed_at)}${properties.details.last_accessed_by ? ` by ${properties.details.last_accessed_by}` : ''}` : 'Never opened'}</dd></div>}
               {properties.kind === 'file' && <div><dt>Times opened</dt><dd>{properties.details.access_count}</dd></div>}
-              {properties.kind === 'file' && <div className="fx-props-sep" />}
-              {properties.kind === 'file' && <div><dt>Storage path</dt><dd className="fx-props-mono">{properties.details.storage_path}</dd></div>}
-              {properties.kind === 'file' && <div><dt>File ID</dt><dd className="fx-props-mono">{properties.details.file_id}</dd></div>}
             </dl>
             <div className="fx-edit-actions"><button type="button" className="btn btn-primary btn-sm" onClick={() => setProperties(null)}>Close</button></div>
           </div>
@@ -1136,7 +1125,6 @@ export default function FileExplorer() {
       )}
       <Pagination page={paging.page} pageCount={paging.pageCount} total={paging.total} pageSize={paging.pageSize} onPage={paging.setPage} />
       </>)}
-      <p className="fx-hint">New items are public by default; switch an item to Private when only you should see it. Public items are visible to everyone in your organization. Files are stored separately per organization and per person. There is no file-size limit in the app; very large files go straight to storage.</p>
     </section>
   );
 }

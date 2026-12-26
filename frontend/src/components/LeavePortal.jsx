@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, BarChart3, CalendarDays, CalendarOff, Check, ChevronLeft, ChevronRight, CircleCheck, CircleX, Clock, GraduationCap, Hourglass, List, Pencil, Plane, Plus, RotateCcw, Search, Settings2, Siren, SlidersHorizontal, Sparkles, Thermometer, Timer, Trash2, UserX, X } from 'lucide-react';
+import { ArrowRight, BarChart3, CalendarDays, CalendarOff, Check, ChevronLeft, ChevronRight, CircleCheck, CircleX, Clock, GraduationCap, Hourglass, List, Pencil, Plane, Plus, RotateCcw, Search, Settings2, Siren, SlidersHorizontal, Info, Tag, Thermometer, Timer, Trash2, UserX, X } from 'lucide-react';
 import { useAuth } from '../AuthContext';
 import api from '../api';
 import SelectMenu from './SelectMenu';
@@ -105,7 +105,7 @@ function StatusBadge({ status }) {
 
 const emptyForm = () => ({ leave_type: 'sick', custom_type: '', duration: 'single', start_date: today(), end_date: today(), reason: '' });
 
-function LeaveForm({ name, initial, onCancel, onSaved, saveOverride }) {
+function LeaveForm({ initial, onCancel, onSaved, saveOverride }) {
   const [form, setForm] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -136,10 +136,6 @@ function LeaveForm({ name, initial, onCancel, onSaved, saveOverride }) {
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
-        <label style={labelStyle}>
-          Name
-          <input value={name} readOnly style={{ ...fieldStyle, opacity: 0.8 }} aria-readonly="true" />
-        </label>
         <div style={labelStyle}>
           <span>Leave type</span>
           <SelectMenu
@@ -191,11 +187,6 @@ function LeaveForm({ name, initial, onCancel, onSaved, saveOverride }) {
         Reason (optional)
         <textarea value={form.reason} onChange={(e) => set('reason', e.target.value)} maxLength={1000} rows={3} style={{ ...fieldStyle, resize: 'vertical' }} />
       </label>
-
-      <div style={labelStyle}>
-        Status
-        <div><StatusBadge status="pending" /> <span style={{ fontWeight: 400, marginLeft: 6 }}>An admin approves or rejects it.</span></div>
-      </div>
 
       {error && <div role="alert" style={{ color: 'var(--status-danger)', fontSize: 13 }}>{error}</div>}
 
@@ -431,13 +422,13 @@ const matchesWhen = (r, when, today) => {
 };
 
 /**
- * One "Filter" button that opens a small panel with both filters: the request status and when the leave happens.
- * The button shows how many filters are active.
+ * One "Filter" button that opens a small panel to pick when the leave happens. (Status is picked with the stat tiles
+ * above the list, so it isn't repeated here.) The button shows when a filter is active.
  */
-function LeaveFilter({ statuses, status, onStatus, when, onWhen }) {
+function LeaveFilter({ when, onWhen }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef(null);
-  const active = (status !== 'all' ? 1 : 0) + (when !== 'all' ? 1 : 0);
+  const active = when !== 'all' ? 1 : 0;
 
   useEffect(() => {
     if (!open) return undefined;
@@ -474,16 +465,6 @@ function LeaveFilter({ statuses, status, onStatus, when, onWhen }) {
           style={{ position: 'absolute', zIndex: 30, top: 'calc(100% + 8px)', left: 0, width: 'min(320px, calc(calc(100vw / var(--tf-zoom, 1)) - 32px))', padding: 16, borderRadius: 14, border: '1px solid var(--tf-border)', background: 'var(--tf-panel)', boxShadow: '0 24px 60px -20px rgba(0, 0, 0, 0.6)', display: 'grid', gap: 16 }}
         >
           <div>
-            <p style={heading}>Status</p>
-            <div role="radiogroup" aria-label="Status" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-              {statuses.map(([value, text, n]) => (
-                <button key={value} type="button" role="radio" aria-checked={status === value} onClick={() => onStatus(value)} style={chip(status === value)}>
-                  {text} <span style={{ opacity: 0.75 }}>{n}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-          <div>
             <p style={heading}>When</p>
             <div role="radiogroup" aria-label="When" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               {WHEN_OPTIONS.map((o) => (
@@ -492,12 +473,6 @@ function LeaveFilter({ statuses, status, onStatus, when, onWhen }) {
                 </button>
               ))}
             </div>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <button type="button" disabled={active === 0} onClick={() => { onStatus('all'); onWhen('all'); }} style={{ border: 0, background: 'none', color: active ? 'var(--color-primary)' : 'var(--tf-muted)', font: 'inherit', fontSize: 13, fontWeight: 600, cursor: active ? 'pointer' : 'default', padding: 0 }}>
-              Reset
-            </button>
-            <button type="button" onClick={() => setOpen(false)} className="btn btn-primary btn-sm">Done</button>
           </div>
         </div>
       )}
@@ -648,7 +623,6 @@ export default function LeavePortal({ isAdmin = false, canSummary = false }) {
       : [{ id: `demo-new-${Date.now()}`, user_id: profile?.id || 'd-me', employee_name: myName || 'You', status: 'pending', reviewed_by_name: null, review_note: null, ...fields }, ...list]));
   } : null;
 
-  const filters = [['all', 'All', rows.length], ['pending', 'Pending', counts.pending || 0], ['approved', 'Approved', counts.approved || 0], ['rejected', 'Rejected', counts.rejected || 0]];
   const stats = [
     { key: 'pending', label: isAdmin ? 'Awaiting review' : 'Pending', value: counts.pending || 0, icon: Hourglass, pressed: filter === 'pending', onClick: () => setFilter((f) => (f === 'pending' ? 'all' : 'pending')) },
     { key: 'approved', label: 'Approved', value: counts.approved || 0, icon: CircleCheck, pressed: filter === 'approved', onClick: () => setFilter((f) => (f === 'approved' ? 'all' : 'approved')) },
@@ -660,7 +634,7 @@ export default function LeavePortal({ isAdmin = false, canSummary = false }) {
     const mine = r.user_id === profile?.id;
     const pending = r.status === 'pending';
     const busy = busyId === r.id;
-    const TypeIcon = r.is_custom ? Sparkles : TYPE_ICON[r.leave_type] || CalendarDays;
+    const TypeIcon = r.is_custom ? Tag : TYPE_ICON[r.leave_type] || CalendarDays;
     const isNow = r.start_date <= today && today <= r.end_date;
     // Where a pending request is waiting, when someone other than an admin reviews leave.
     const managerCanDecide = isManager && !mine && pending && r.review_stage === 'manager' && approval !== 'admin';
@@ -716,13 +690,7 @@ export default function LeavePortal({ isAdmin = false, canSummary = false }) {
   return (
     <div className="tf-leave" style={{ display: 'grid', gap: 16 }}>
       <div className="tf-leave-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-        <p style={{ margin: 0, color: 'var(--tf-muted)', fontSize: 14, minWidth: 0 }}>
-          {isAdmin
-            ? 'Review your team’s leave requests, or request leave yourself.'
-            : isManager && approval !== 'admin'
-              ? (approval === 'manager' ? 'Approve or reject your team’s leave, or request leave yourself.' : 'Review your team’s leave before an admin approves it, or request leave yourself.')
-              : 'Request time off and track whether it has been approved.'}
-        </p>
+        <span style={{ flex: 1 }} />
         {isAdmin && (
           <button type="button" className="tf-leave-settings-btn" aria-expanded={settingsOpen} onClick={() => setSettingsOpen((o) => !o)}>
             <Settings2 size={15} aria-hidden="true" /> Approval settings
@@ -741,11 +709,11 @@ export default function LeavePortal({ isAdmin = false, canSummary = false }) {
 
       {demo && (
         <div className="tf-leave-demo" role="note">
-          <Sparkles size={15} /> Showing {rows.length} sample leave requests. Changes stay in this tab and are not saved.
+          <Info size={15} /> Showing {rows.length} sample leave requests. Changes stay in this tab and are not saved.
         </div>
       )}
 
-      {form && <LeaveForm name={myName} initial={form} saveOverride={demoSave} onCancel={() => setForm(null)} onSaved={() => { setForm(null); setNotice(form.id ? 'Leave request updated.' : 'Leave request submitted — waiting for approval.'); load(); }} />}
+      {form && <LeaveForm initial={form} saveOverride={demoSave} onCancel={() => setForm(null)} onSaved={() => { setForm(null); setNotice(form.id ? 'Leave request updated.' : 'Leave request submitted — waiting for approval.'); load(); }} />}
 
       {notice && <div role="status" style={{ padding: '10px 14px', borderRadius: 10, background: 'var(--tf-pearl)', color: 'var(--tf-text)', fontSize: 13 }}>{notice}</div>}
 
@@ -770,7 +738,7 @@ export default function LeavePortal({ isAdmin = false, canSummary = false }) {
               <Search size={15} aria-hidden="true" />
               <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name, type or reason" aria-label="Search leave requests" />
             </label>
-            <LeaveFilter statuses={filters} status={filter} onStatus={setFilter} when={when} onWhen={setWhen} />
+            <LeaveFilter when={when} onWhen={setWhen} />
           </div>
         ) : <span />}
         <div className="tf-leave-views" role="group" aria-label="View">

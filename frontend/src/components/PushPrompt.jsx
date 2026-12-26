@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, X } from 'lucide-react';
+import { Bell } from 'lucide-react';
 import api from '../api';
 import { useAuth } from '../AuthContext';
 import { enablePushOnThisDevice, pushDeviceState } from '../lib/pushDevice';
@@ -99,7 +99,6 @@ export default function PushPrompt() {
           </div>
         )}
       </div>
-      <button type="button" aria-label="Dismiss" onClick={notNow} style={{ border: 0, background: 'transparent', color: 'var(--tf-muted)', cursor: 'pointer', padding: 4 }}><X size={16} /></button>
     </div>
   );
 }

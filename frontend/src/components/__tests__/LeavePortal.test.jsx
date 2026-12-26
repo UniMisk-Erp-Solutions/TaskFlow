@@ -32,7 +32,7 @@ describe('LeavePortal', () => {
     expect(await screen.findByText('Approved by Naveena Shah')).toBeTruthy();
 
     fireEvent.click(screen.getByText('Request leave'));
-    expect(screen.getByDisplayValue('Preet Mehta').readOnly).toBe(true);
+    expect(screen.queryByDisplayValue('Preet Mehta')).toBeNull(); // no read-only copy of your own name in the form
     fireEvent.click(screen.getByRole('button', { name: 'Leave type' }));
     fireEvent.click(screen.getByRole('option', { name: /Custom/ }));
     fireEvent.change(screen.getByLabelText('Custom type'), { target: { value: 'Wedding' } });
@@ -138,8 +138,7 @@ describe('LeavePortal', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Earlier' }));
     expect(screen.getByText('Past Person')).toBeTruthy();
     expect(screen.queryByText('Today Person')).toBeNull();
-    // the status filter lives in the same panel
-    fireEvent.click(screen.getByRole('radio', { name: /Rejected/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Rejected/ })); // status is picked with the stat tiles
     expect(screen.queryByText('Past Person')).toBeNull();
   });
 

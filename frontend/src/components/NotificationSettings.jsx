@@ -4,6 +4,7 @@ import api from '../api';
 import GoogleConnectCard from './GoogleConnectCard';
 import GithubConnectCard from './GithubConnectCard';
 import AiConnectionsCard from './AiConnectionsCard';
+import DashboardTilesSettings from './DashboardTilesSettings';
 import { urlBase64ToUint8Array } from '../lib/pushDevice';
 
 const rowStyle = {
@@ -17,7 +18,7 @@ const rowStyle = {
 
 const labelStyle = { fontSize: 15, fontWeight: 500, color: 'var(--tf-text)' };
 
-export default function NotificationSettings() {
+export default function NotificationSettings({ board }) {
   const [prefs, setPrefs] = useState(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
@@ -26,6 +27,17 @@ export default function NotificationSettings() {
     typeof Notification !== 'undefined' ? Notification.permission : 'unsupported',
   );
   const [vapidUnavailable, setVapidUnavailable] = useState(false);
+  // Whether this browser already has a push subscription, so only the button that does something is shown.
+  const [subscribed, setSubscribed] = useState(false);
+  const checkSubscribed = useCallback(async () => {
+    try {
+      const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration('/') : null;
+      setSubscribed(!!(reg && reg.pushManager && (await reg.pushManager.getSubscription())));
+    } catch {
+      setSubscribed(false);
+    }
+  }, []);
+  useEffect(() => { checkSubscribed(); }, [checkSubscribed]);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -94,6 +106,7 @@ export default function NotificationSettings() {
       });
       await api.post('/notifications/subscribe', subscription.toJSON());
       await reload();
+      await checkSubscribed();
     } catch (e) {
       setErr(e.response?.data?.error || e.message);
     } finally {
@@ -111,6 +124,7 @@ export default function NotificationSettings() {
       if (sub) await sub.unsubscribe();
       await api.post('/notifications/unsubscribe', endpoint ? { endpoint } : {});
       await reload();
+      await checkSubscribed();
     } catch (e) {
       setErr(e.response?.data?.error || e.message);
     } finally {
@@ -129,13 +143,14 @@ export default function NotificationSettings() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 32 }}>
+      {board && <DashboardTilesSettings board={board} />}
+
       <section>
         <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 22, fontWeight: 600, marginBottom: 8 }}>
           Integrations
         </h2>
         <p style={{ fontSize: 14, color: 'var(--tf-muted)', marginBottom: 20, lineHeight: 1.5 }}>
-          Connect your other accounts and AI apps. Each person signs in for themselves, and an admin
-          never sees the credentials.
+          Connect your accounts and AI apps. Only you can see your sign-ins.
         </p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {/* Each one folds behind a dropdown arrow, so the page opens as a short list. */}
@@ -150,8 +165,7 @@ export default function NotificationSettings() {
           Notifications
         </h2>
         <p style={{ fontSize: 14, color: 'var(--tf-muted)', marginBottom: 28, lineHeight: 1.5 }}>
-          Get alerts on this device when you are assigned tasks or meetings, or when their status changes. Works in
-          supported desktop and mobile browsers (HTTPS or localhost).
+          Get alerts on this device for your tasks and meetings.
         </p>
 
       {err && (
@@ -177,65 +191,62 @@ export default function NotificationSettings() {
             <Bell size={17} strokeWidth={1.75} />
             Push on this device
           </div>
-          <div style={{ fontSize: 13, color: 'var(--tf-muted)', marginTop: 4, maxWidth: 420 }}>
-            Browser permission required. Backend must expose VAPID keys.
-            {vapidUnavailable ? ' Push API returned no public key.' : ''}
-          </div>
-          <div style={{ fontSize: 13, color: 'var(--tf-muted)', marginTop: 8 }}>
-            Permission:{' '}
-            <strong>{perm === 'unsupported' ? 'not available in this browser' : perm}</strong>
-          </div>
+          {(vapidUnavailable || perm === 'unsupported' || perm === 'denied') && (
+            <div style={{ fontSize: 13, color: 'var(--tf-muted)', marginTop: 4, maxWidth: 420 }}>
+              {perm === 'denied' ? 'Blocked in your browser settings.' : perm === 'unsupported' ? 'This browser doesn’t support notifications.' : 'Push notifications aren’t available right now.'}
+            </div>
+          )}
         </div>
         <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            disabled={busy || vapidUnavailable}
-            onClick={() => enableThisDevice()}
-          >
-            {busy ? <Loader2 className="spinner" size={14} /> : <Bell size={14} />}
-            Enable here
-          </button>
-          <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => disableThisDevice()}>
-            <BellOff size={14} />
-            Disable here
-          </button>
+          {subscribed ? (
+            <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => disableThisDevice()}>
+              {busy ? <Loader2 className="spinner" size={14} /> : <BellOff size={14} />}
+              Turn off here
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy || vapidUnavailable || perm === 'unsupported'}
+              onClick={() => enableThisDevice()}
+            >
+              {busy ? <Loader2 className="spinner" size={14} /> : <Bell size={14} />}
+              Turn on here
+            </button>
+          )}
         </div>
       </div>
 
       <ToggleRow
         label="Task assignments"
-        hint="Notify when someone adds you as an assignee (new task or updated roster)."
+        hint="When you’re added to a task."
         checked={prefs?.notify_task_assigned !== false}
         disabled={busy}
         onChange={(v) => patchPrefs({ notify_task_assigned: v })}
       />
       <ToggleRow
         label="Meeting assignments"
-        hint="Notify when someone adds you to a meeting roster."
+        hint="When you’re added to a meeting."
         checked={prefs?.notify_meeting_assigned !== false}
         disabled={busy}
         onChange={(v) => patchPrefs({ notify_meeting_assigned: v })}
       />
       <ToggleRow
         label="Task updates"
-        hint="Notify when someone changes task status."
+        hint="When a task’s status changes."
         checked={prefs?.notify_task_updates !== false}
         disabled={busy}
         onChange={(v) => patchPrefs({ notify_task_updates: v })}
       />
       <ToggleRow
         label="Meeting updates"
-        hint="Notify when someone changes meeting status."
+        hint="When a meeting’s status changes."
         checked={prefs?.notify_meeting_updates !== false}
         disabled={busy}
         onChange={(v) => patchPrefs({ notify_meeting_updates: v })}
         last
       />
 
-      <p style={{ fontSize: 12, color: 'var(--tf-muted)', marginTop: 28, lineHeight: 1.55 }}>
-        Turning off a category stops those notifications. Disable on this device removes the browser subscription only.
-      </p>
       </section>
     </div>
   );

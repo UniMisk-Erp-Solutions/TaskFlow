@@ -11,6 +11,8 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
  *
  *   • `data-theme="…"` on <html>  → dashboards (CSS vars `--tf-*`)
  *   • `class="dark"`   on <html>  → anything styled with Tailwind's dark variant
+ *   • `data-app`        on <html>  → a dashboard is on screen (the dark dashboard look in theme-dark.css keys off it,
+ *                                    so the public site and login keep their own dark look)
  */
 
 const STORAGE_KEY = 'taskflow:theme';
@@ -24,10 +26,11 @@ function readPreference() {
   }
 }
 
-function applyTheme(theme) {
+function applyTheme(theme, inApp = false) {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   root.setAttribute('data-theme', theme);
+  root.toggleAttribute('data-app', Boolean(inApp));
   root.classList.toggle('dark', theme === 'dark');
   root.classList.toggle('light', theme === 'light');
   root.style.colorScheme = theme;
@@ -48,8 +51,9 @@ export function ThemeProvider({ children }) {
   const [appSurfaces, setAppSurfaces] = useState(0);
   const theme = appSurfaces > 0 ? preference : 'dark';
 
-  applyTheme(theme);
-  useEffect(() => { applyTheme(theme); }, [theme]);
+  const inApp = appSurfaces > 0;
+  applyTheme(theme, inApp);
+  useEffect(() => { applyTheme(theme, inApp); }, [theme, inApp]);
 
   const setTheme = useCallback((next) => {
     const value = next === 'light' ? 'light' : 'dark';

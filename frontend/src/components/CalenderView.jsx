@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Maximize2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import GoogleConnectCard from './GoogleConnectCard';
+import { isConfigured as googleConfigured } from '../lib/googleCalendar';
 import StatusBadge, { PriorityBadge } from './StatusBadge';
 import { localYmd } from '../lib/localDate';
 
@@ -360,7 +361,6 @@ export default function CalenderView({
             <span className="tf-cal-type-dot is-meeting" />
             Meetings ({meetingCount})
           </button>
-          {view === 'month' && <span className="tf-cal-hint">Click a date to see the whole day.</span>}
         </div>
 
         {view === 'week' && <TimeGridView days={weekDays(cursor)} byDay={byDay} today={today} onSelectEvent={onSelectEvent} onOpenDay={openDay} />}
@@ -394,9 +394,6 @@ export default function CalenderView({
                     style={{ fontSize: 12, color: isToday ? 'var(--tf-text)' : 'var(--tf-muted)', fontWeight: isToday ? 600 : 400 }}
                   >
                     {day.getDate()}
-                  </button>
-                  <button type="button" className="tf-cal-expand" onClick={() => openDay(day)} aria-label="Open this day" title="Open this day">
-                    <Maximize2 size={12} aria-hidden="true" />
                   </button>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -439,6 +436,7 @@ export default function CalenderView({
         </div>
         )}
       </div>
+      {googleConfigured() && (
       <div
         className="calendar-google-sync"
         style={{
@@ -454,12 +452,10 @@ export default function CalenderView({
           <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--tf-text)', letterSpacing: '-0.005em' }}>
             Sync with Google Calendar
           </span>
-          <span style={{ fontSize: 12, color: 'var(--tf-muted)' }}>
-            Connect your Gmail to auto-push new meetings to your Google calendar.
-          </span>
         </div>
         <GoogleConnectCard variant="inline" />
       </div>
+      )}
     </div>
   );
 }

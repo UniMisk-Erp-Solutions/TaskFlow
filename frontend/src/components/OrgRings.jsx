@@ -4,9 +4,9 @@ import { Plus } from 'lucide-react';
 // The organisation as concentric circles: admins on the inner ring, managers in the middle, employees outside.
 // Positions are percentages of a square stage, so the picture scales with its container.
 const RINGS = [
-  { role: 'admin', label: 'Admins', note: 'Full access to the workspace', radius: 21, tone: 'lime' },
-  { role: 'manager', label: 'Managers', note: 'Run their teams’ work', radius: 33, tone: 'lavender' },
-  { role: 'employee', label: 'Employees', note: 'Work on assigned tasks', radius: 45, tone: 'sky' },
+  { role: 'admin', label: 'Admins', radius: 21, tone: 'lime' },
+  { role: 'manager', label: 'Managers', radius: 33, tone: 'lavender' },
+  { role: 'employee', label: 'Employees', radius: 45, tone: 'sky' },
 ];
 // Admin → Employee workspaces have no managers: two circles, spaced out to fill the picture.
 const FLAT_RINGS = [
@@ -163,16 +163,14 @@ export default function OrgRings({ users = [], orgName = '', flat = false, onSel
       </div>
 
       <div className="tf-org-side">
-        <div className="tf-org-eyebrow">Your organisation</div>
         <h2 className="tf-org-title">{centerLabel}</h2>
-        <p className="tf-org-sub">Everyone in the workspace, by role. Click a person to edit them{onMove ? ', or drag them to another circle to change their role' : ''}.</p>
+        <p className="tf-org-sub">Click a person to edit{onMove ? ' · drag to change role' : ''}</p>
         <ul className="tf-org-legend">
           {rings.map((ring) => (
             <li key={ring.role} className={`tone-${ring.tone}`}>
               <span className="tf-org-legend-dot" aria-hidden="true" />
               <span className="tf-org-legend-text">
                 <strong>{ring.label}</strong>
-                <small>{ring.note}</small>
               </span>
               <span className="tf-org-legend-count">{groups[ring.role].length}</span>
             </li>

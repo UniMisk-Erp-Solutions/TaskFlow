@@ -209,21 +209,13 @@ export default function ProjectsPanel({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }} className="tf-projects-panel">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-        <div>
-          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--tf-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-            Projects
-          </div>
-          <div style={{ fontSize: 13, color: 'var(--tf-muted)', marginTop: 6, lineHeight: 1.47 }}>
-            Open a project to see its progress, tasks and meetings.
-          </div>
-        </div>
-        {canCreate && (
+      {canCreate && (
+        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
           <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowCreate(true)}>
             <Plus size={13} /> New project
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {showCreate && (
         <div className="overlay" role="presentation">
@@ -388,12 +380,12 @@ export default function ProjectsPanel({
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, padding: '14px 6px 10px' }}>
                       {onAddTaskForProject && (
                         <button type="button" className="btn btn-primary btn-sm" onClick={() => onAddTaskForProject(p.id)}>
-                          <Plus size={13} /> Task for project
+                          <Plus size={13} /> Add task
                         </button>
                       )}
                       {onAddMeetingForProject && (
                         <button type="button" className="btn btn-ghost btn-sm" onClick={() => onAddMeetingForProject(p.id)}>
-                          <Plus size={13} /> Meeting for project
+                          <Plus size={13} /> Add meeting
                         </button>
                       )}
                     </div>
@@ -425,7 +417,7 @@ export default function ProjectsPanel({
                       ) : (
                         <div className="empty" style={{ padding: 28 }}>
                           <div style={{ fontSize: 14, color: 'var(--tf-muted)', lineHeight: 1.5 }}>
-                            No tasks or meetings for this project yet. Use the buttons above or assign an existing item to “{p.name}” from details.
+                            No tasks or meetings yet.
                           </div>
                         </div>
                       )}
@@ -461,7 +453,7 @@ export default function ProjectsPanel({
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--tf-text)' }}>{p.name}</div>
                     <div style={{ fontSize: 12, color: 'var(--tf-muted)' }}>
-                      Archived {p.archived_at ? new Date(p.archived_at).toLocaleDateString() : ''} · history kept
+                      Archived {p.archived_at ? new Date(p.archived_at).toLocaleDateString() : ''}
                     </div>
                   </div>
                   <button type="button" className="btn btn-ghost btn-sm" disabled={restoringId === p.id} onClick={() => restore(p)}>

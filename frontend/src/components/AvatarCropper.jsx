@@ -112,7 +112,7 @@ export default function AvatarCropper({ file, onCancel, onDone, busy = false }) 
     <div className="overlay" role="presentation">
       <div className="modal tf-cropper" role="dialog" aria-modal="true" aria-labelledby="cropper-title">
         <h2 id="cropper-title" style={{ fontSize: 16, margin: '0 0 4px' }}>Choose your photo</h2>
-        <p style={{ fontSize: 13, color: 'var(--tf-muted)', margin: '0 0 16px' }}>Drag the picture to move it and use the slider to zoom. The circle shows what will be kept.</p>
+        <p style={{ fontSize: 13, color: 'var(--tf-muted)', margin: '0 0 16px' }}>Drag to move, slide to zoom.</p>
 
         <div
           ref={windowRef}

@@ -23,7 +23,7 @@ describe('Timer people lists', () => {
   it('shows 8 people in the glance table until "Show all"', () => {
     const { glance } = renderPage();
     expect(glance.getAllByRole('row')).toHaveLength(1 + 8); // header + 8
-    expect(glance.getByText('Showing 8 of 12 people')).toBeTruthy();
+    expect(glance.getByRole('button', { name: /Show all 12/ })).toBeTruthy();
     fireEvent.click(glance.getByRole('button', { name: /Show all 12/ }));
     expect(glance.getAllByRole('row')).toHaveLength(1 + 12);
     fireEvent.click(glance.getByRole('button', { name: /Show fewer/ }));

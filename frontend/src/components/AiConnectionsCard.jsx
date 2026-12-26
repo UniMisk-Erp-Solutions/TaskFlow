@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Copy, Check, Sparkles } from 'lucide-react';
+import { Copy, Check } from 'lucide-react';
+import TaskFlowMark from './TaskFlowMark';
 import api from '../api';
 import IntegrationCard from './IntegrationCard';
 
@@ -42,7 +43,7 @@ export default function AiConnectionsCard({ collapsible = false }) {
   return (
     <IntegrationCard
       collapsible={collapsible}
-      icon={<Sparkles size={20} />}
+      icon={<TaskFlowMark size={20} />}
       iconStyle={{ background: '#111114', color: '#e4f56c', border: '1px solid var(--tf-border)' }}
       title="AI apps"
       badge={apps?.length > 0 && <span style={countPill}>{apps.length} connected</span>}
@@ -50,8 +51,7 @@ export default function AiConnectionsCard({ collapsible = false }) {
     >
       <div>
         <p style={{ ...small, margin: 0 }}>
-          Add this address as a connector (MCP server) in ChatGPT, Claude, Cursor or any app that supports MCP, then sign in.
-          The app can then list, create and update your tasks and meetings, with exactly the access your role has.
+          Paste this address into your AI app as a connector, then sign in.
         </p>
         <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
           <code style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--tf-border)', background: 'var(--tf-page)', color: 'var(--tf-text)', fontSize: 13 }}>

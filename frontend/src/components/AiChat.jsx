@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Send, X, Sparkles, Paperclip, RotateCcw, Trash2, FileText } from 'lucide-react';
+import { Send, X, Paperclip, RotateCcw, Trash2, FileText } from 'lucide-react';
+import TaskFlowMark from './TaskFlowMark';
 import AiMessage from './AiMessage';
 import api from '../api';
 import { ocrImageFile } from '../lib/ocr';
@@ -33,10 +34,10 @@ function assistantRequestError(err, hasImage = false) {
   const status = err.response?.status;
   const serverMessage = err.response?.data?.error;
   if (status === 400 && hasImage && /question is required/i.test(serverMessage || '')) {
-    return 'The connected assistant server is outdated and does not accept a photo by itself yet. Update the TaskFlow AI Edge Function, then retry with the photo only.';
+    return 'Add a question with the photo, then try again.';
   }
   if (status === 401 || status === 403) {
-    return 'The assistant service rejected this session (HTTP ' + status + '). Sign in again; if it continues, the hosted Supabase function key or access configuration needs to be corrected.';
+    return 'Your session has expired. Please sign in again.';
   }
   if (status === 413) return 'That upload is too large for the assistant. Try a smaller or more closely cropped image.';
   if (serverMessage) return serverMessage;
@@ -158,7 +159,7 @@ export default function AiChat({ onClose }) {
           files.push(a.url);
         }
       }
-      if (sending.length) setStatus(vision ? 'Sending the photo to the vision model…' : 'Reading your tasks…');
+      if (sending.length) setStatus(vision ? 'Reading your photo…' : 'Reading your tasks…');
       const { data } = await api.post('/ai/query', {
         question: q,
         images: files,
@@ -169,7 +170,7 @@ export default function AiChat({ onClose }) {
       // Do not let a generic answer about the Kanban board masquerade as image OCR.
       // The Edge Function sets this marker only after routing an explicit image request.
       if (sending.length && data?.image_processed !== true) {
-        throw new Error('The connected assistant server did not confirm it processed the photo. Update the TaskFlow AI Edge Function, then retry; no task was changed.');
+        throw new Error('The assistant couldn’t read that photo, so nothing was changed. Try again.');
       }
       setTaskWorkflow(data.task_workflow || null);
       setMessages((m) => [...m, { role: 'assistant', content: data.answer }]);
@@ -179,7 +180,7 @@ export default function AiChat({ onClose }) {
       setMessages((m) => [...m, {
         role: 'assistant',
         content: noReply && sending.length && err.message === 'Network Error'
-          ? "Error: the server didn't accept that upload (network error). The file may be too large for the server, or the server doesn't support file reading yet."
+          ? 'Error: that file couldn’t be sent. It may be too large; try a smaller one.'
           : `Error: ${assistantRequestError(err, sending.length > 0)}`,
       }]);
     } finally {
@@ -268,10 +269,9 @@ export default function AiChat({ onClose }) {
         }}
       >
         <div className="tf-ai-chat-heading" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <Sparkles size={18} color="var(--color-primary)" strokeWidth={2} />
+          <span style={{ color: 'var(--color-primary)', display: 'inline-flex' }}><TaskFlowMark size={18} /></span>
           <div className="tf-ai-chat-title">
             <div style={{ fontSize: 17, fontWeight: 600, color: 'var(--tf-text)', letterSpacing: '-0.015em' }}>AI Assistant</div>
-            <div style={{ fontSize: 12, color: 'var(--tf-muted)', marginTop: 2 }}>Reads images · remembers context · manages tasks</div>
           </div>
         </div>
         <div className="tf-ai-chat-controls" style={{ display: 'flex', alignItems: 'center' }}>
@@ -283,9 +283,6 @@ export default function AiChat({ onClose }) {
           </button>
           <button type="button" onClick={newChat} style={iconBtn} aria-label="New chat" title="New chat">
             <RotateCcw size={16} strokeWidth={1.8} />
-          </button>
-          <button type="button" onClick={onClose} style={iconBtn} aria-label="Close">
-            <X size={18} strokeWidth={1.8} />
           </button>
         </div>
       </div>
@@ -375,7 +372,7 @@ export default function AiChat({ onClose }) {
                 flexShrink: 0,
               }}
             >
-              <Sparkles size={14} color="var(--color-primary)" strokeWidth={2} />
+              <span style={{ color: 'var(--color-primary)', display: 'inline-flex' }}><TaskFlowMark size={14} /></span>
             </div>
             <div
               style={{

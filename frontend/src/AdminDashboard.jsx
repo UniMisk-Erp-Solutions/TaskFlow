@@ -1,6 +1,8 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Plus, Sparkles, Send, RefreshCw, Upload, ClipboardCheck, Clock, Video, CheckCircle2, CalendarCheck, AlertTriangle, CalendarClock, Users } from 'lucide-react';
+import { Plus, Send, RefreshCw, Upload } from 'lucide-react';
+import TaskFlowMark from './components/TaskFlowMark';
+import { useGlanceTiles } from './dashboardTiles';
 import CsvImportModal from './components/CsvImportModal';
 import { useAuth } from './AuthContext';
 import { useAppTheme } from './ThemeContext';
@@ -11,7 +13,6 @@ import TaskViewSwitch, { TASK_VIEW_PAGES, navItemFor } from './components/TaskVi
 import { useTasks } from './useTasks';
 import { useMeetings } from './useMeetings';
 import { useRealtime, useLiveRefresh } from './useRealtime';
-import AiFab from './components/AiFab';
 import Sidebar from './components/Sidebar';
 import TaskTable from './components/TaskTable';
 import TaskForm from './components/TaskForm';
@@ -82,6 +83,7 @@ export default function AdminDashboard() {
   const { projects, archivedProjects, refetch: refetchProjects, createProject, updateProject, archiveProject, restoreProject, getProgress, loading: projectsLoading } = useProjects();
   const taskTimers = useTaskTimers();
   const subnavClass = useStickyHeader(); // the top bar stays pinned; on phones it slides away while scrolling down
+  const glanceTiles = useGlanceTiles('admin'); // the boxes this person chose in Settings, for this screen size
   const refreshTimers = taskTimers.refetch;
   const [refreshKey, setRefreshKey] = useState(0); // bumping it remounts the open tab so every tab reloads its own data
   const [refreshing, setRefreshing] = useState(false);
@@ -334,7 +336,7 @@ export default function AdminDashboard() {
             )}
             <ThemeToggle />
             <button className="btn btn-ghost btn-sm btn-icon tf-header-ai-button" type="button" onClick={() => setShowAI(true)} aria-label="Open AI Assistant" title="AI Assistant">
-              <Sparkles size={20} strokeWidth={2.2} />
+              <TaskFlowMark size={18} />
             </button>
             <button type="button" className={`btn btn-ghost btn-sm btn-icon${refreshing ? ' tf-refresh-spin' : ''}`} onClick={refreshAll} disabled={refreshing} aria-label="Refresh" title="Refresh this page">
               <RefreshCw size={18} strokeWidth={2} />
@@ -346,10 +348,13 @@ export default function AdminDashboard() {
         {page !== 'notifications' && page !== 'users' && page !== 'profile' && page !== 'leave' && page !== 'chat' && page !== 'files' && page !== 'whiteboard' && (
           <div className="tf-dashboard-actions tf-admin-actions">
             {TASK_VIEW_PAGES.includes(page) && <TaskViewSwitch page={page} onChange={navigateToPage} />}
-            <button className="btn btn-ghost btn-sm" onClick={handleSendReminders} disabled={sending} title="Email everyone who has a task due in the next 24 hours" aria-label="Send reminders">
-              {sending ? <span className="spinner" /> : <Send size={13} />}
-              <span className="tf-btn-label">Send Reminders</span>
-            </button>
+            {/* Reminders are about tasks due soon, so the button lives on Overview and the Tasks views only. */}
+            {(page === 'overview' || TASK_VIEW_PAGES.includes(page)) && (
+              <button className="btn btn-ghost btn-sm" onClick={handleSendReminders} disabled={sending} title="Email everyone who has a task due in the next 24 hours" aria-label="Send reminders">
+                {sending ? <span className="spinner" /> : <Send size={13} />}
+                <span className="tf-btn-label">Send Reminders</span>
+              </button>
+            )}
             {page !== 'meetings' && (
               <button
               className="btn btn-ghost btn-sm"
@@ -388,6 +393,7 @@ export default function AdminDashboard() {
           {/* ── OVERVIEW ── */}
           {page === 'overview' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+              {glanceTiles.length > 0 && (
               <div
                 className="tf-stat-grid"
                 style={{
@@ -396,15 +402,22 @@ export default function AdminDashboard() {
                   gap: 10,
                 }}
               >
-                <MiniStat label="Pending approval" value={pendingApprovalCount} icon={ClipboardCheck} tone="ink" onClick={openReviewQueue} />
-                <MiniStat label="Pending tasks" value={overviewStats?.pending_tasks} icon={Clock} tone="lavender" onClick={() => openList('tasks', 'pending')} />
-                <MiniStat label="Pending meetings" value={overviewStats?.pending_meetings} icon={Video} tone="sky" onClick={() => openList('meetings', 'pending')} />
-                <MiniStat label="Completed tasks" value={overviewStats?.completed_tasks} icon={CheckCircle2} tone="lime" onClick={() => openList('tasks', 'completed')} />
-                <MiniStat label="Completed meetings" value={overviewStats?.completed_meetings} icon={CalendarCheck} tone="mint" onClick={() => openList('meetings', 'completed')} />
-                <MiniStat label="Overdue tasks" value={overviewStats?.overdue_tasks} icon={AlertTriangle} tone="rose" onClick={() => openList('tasks')} />
-                <MiniStat label="Overdue meetings" value={overviewStats?.overdue_meetings} icon={CalendarClock} tone="yellow" onClick={() => openList('meetings')} />
-                <MiniStat label="Team members" value={overviewStats?.total_users} icon={Users} tone="white" onClick={() => navigateToPage('users')} />
+                {glanceTiles.map((tile) => {
+                  const data = {
+                    'pending-approval': { value: pendingApprovalCount, onClick: openReviewQueue },
+                    'pending-tasks': { value: overviewStats?.pending_tasks, onClick: () => openList('tasks', 'pending') },
+                    'pending-meetings': { value: overviewStats?.pending_meetings, onClick: () => openList('meetings', 'scheduled') },
+                    'completed-tasks': { value: overviewStats?.completed_tasks, onClick: () => openList('tasks', 'completed') },
+                    'completed-meetings': { value: overviewStats?.completed_meetings, onClick: () => openList('meetings', 'completed') },
+                    // No list can be filtered to "overdue" yet, so these two are plain numbers rather than links to everything.
+                    'overdue-tasks': { value: overviewStats?.overdue_tasks },
+                    'overdue-meetings': { value: overviewStats?.overdue_meetings },
+                    'team-members': { value: overviewStats?.total_users, onClick: () => navigateToPage('users') },
+                  }[tile.id];
+                  return <MiniStat key={tile.id} label={tile.label} icon={tile.icon} tone={tile.tone} {...data} />;
+                })}
               </div>
+              )}
 
               <OverviewHighlights tasks={tasks} meetings={meetings} projects={projects} onOpenTask={(t) => setDetailTask(t)} onNavigate={navigateToPage} />
             </div>
@@ -421,6 +434,7 @@ export default function AdminDashboard() {
                     onClear={() => setFilters(FILTERS_DEFAULT)}
                     includeAssignee
                     assignees={allProfiles}
+                    kind={page === 'meetings' ? 'meeting' : 'task'}
                     searchPlaceholder={page === 'meetings' ? 'Search meetings' : 'Search tasks'}
                   />
                 </div>
@@ -554,7 +568,7 @@ export default function AdminDashboard() {
                 padding: '24px 28px',
               }}
             >
-              <NotificationSettings key={refreshKey} />
+              <NotificationSettings key={refreshKey} board="admin" />
             </div>
           )}
 
@@ -568,7 +582,6 @@ export default function AdminDashboard() {
       </main>
 
       {/* Floating AI button */}
-      {!showAI && <AiFab onOpen={() => setShowAI(true)} />}
 
       {showAI   && <AiChat  onClose={() => setShowAI(false)} />}
 

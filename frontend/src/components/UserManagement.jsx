@@ -299,7 +299,7 @@ function AddUserModal({ open, onClose, onCreated }) {
             </label>
             <PhoneInput code={phoneCode} setCode={setPhoneCode} number={phoneNumber} setNumber={setPhoneNumber} />
             <div style={{ fontSize: 11, color: 'var(--tf-muted)', marginTop: 6 }}>
-              For WhatsApp/SMS notifications. Optional — works for both employees and admins.
+              For WhatsApp/SMS alerts.
             </div>
           </div>
 
@@ -317,9 +317,6 @@ function AddUserModal({ open, onClose, onCreated }) {
           <div className="form-group">
             <label className="form-label">Role</label>
             <SelectMenu value={inviteRole} onChange={setInviteRole} options={roleOptionsFor(me)} ariaLabel="Role" />
-            <div style={{ fontSize: 11, color: 'var(--tf-muted)', marginTop: 6 }}>
-              Admins you add can sign in at the same login URL and open the admin dashboard.
-            </div>
           </div>
 
           {error && <div className="form-error">{error}</div>}
@@ -400,7 +397,7 @@ function EditUserModal({ user, onClose, onDone }) {
           </button>
         </div>
         <div style={{ fontSize: 12, color: 'var(--tf-muted)', marginBottom: 12 }}>
-          {user.email} · <span style={{ textTransform: 'capitalize' }}>{user.role}</span>
+          {user.email}
         </div>
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div className="form-group">
@@ -425,7 +422,7 @@ function EditUserModal({ user, onClose, onDone }) {
             </label>
             <PhoneInput code={phoneCode} setCode={setPhoneCode} number={phoneNumber} setNumber={setPhoneNumber} />
             <div style={{ fontSize: 11, color: 'var(--tf-muted)', marginTop: 6 }}>
-              Leave blank to remove the number. Works for both employees and admins.
+              Leave blank to remove it.
             </div>
           </div>
           {error && <div className="form-error">{error}</div>}
@@ -630,34 +627,6 @@ export default function UserManagement() {
     )}
     <JoinRequests />
     <div style={{ border: '1px solid var(--tf-border)', borderRadius: 6, overflow: 'hidden', background: 'var(--tf-panel)' }}>
-      <div
-        style={{
-          padding: '13px 16px',
-          borderBottom: '1px solid var(--tf-border)',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: 10,
-          flexWrap: 'wrap',
-        }}
-      >
-        <div>
-          <span
-            style={{
-              fontSize: 12,
-              fontWeight: 600,
-              color: 'var(--tf-muted)',
-              letterSpacing: '0.3px',
-              textTransform: 'uppercase',
-            }}
-          >
-            Users
-          </span>
-          <div style={{ fontSize: 11, color: 'var(--tf-muted)', marginTop: 2 }}>
-            Manage employees in your workspace
-          </div>
-        </div>
-      </div>
 
       {error && (
         <div style={{ padding: '10px 16px', fontSize: 12, color: 'var(--status-danger)', borderBottom: '1px solid var(--tf-border)' }}>

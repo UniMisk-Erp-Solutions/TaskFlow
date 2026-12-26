@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { uiZoom } from '../uiZoom';
 import { Excalidraw, reconcileElements, CaptureUpdateAction, getCommonBounds } from '@excalidraw/excalidraw';
 import '@excalidraw/excalidraw/index.css';
-import { Globe, Plus, X, Menu, ZoomIn, ZoomOut, Lock, RefreshCw, Sparkles, Check, Loader2, AlertTriangle, PenLine, Save } from 'lucide-react';
+import { Globe, Plus, X, Menu, ZoomIn, ZoomOut, Lock, RefreshCw, Check, Loader2, AlertTriangle, PenLine, Save } from 'lucide-react';
 import supabase from '../supabaseClient';
 import { realtimeOff } from '../realtimeState';
 import { useAuth } from '../AuthContext';
@@ -463,7 +463,7 @@ function Unavailable({ message, onRetry, onDemo, tabs }) {
         <p>{/not found|access|organization/i.test(message) ? 'We couldn’t open your team’s board. You may not be in an organization yet, or your access was removed.' : message}</p>
         <div className="tf-wb-empty-actions">
           {onRetry && <button type="button" className="btn btn-ghost btn-sm" onClick={onRetry}><RefreshCw size={14} /> Try again</button>}
-          {onDemo && <button type="button" className="btn btn-primary btn-sm" onClick={onDemo}><Sparkles size={14} /> Open a sample board</button>}
+          {onDemo && <button type="button" className="btn btn-primary btn-sm" onClick={onDemo}><PenLine size={14} /> Open a sample board</button>}
         </div>
       </div>
     </div>

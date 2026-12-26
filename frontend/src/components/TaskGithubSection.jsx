@@ -175,8 +175,8 @@ export default function TaskGithubSection({ taskId, canEdit = false, isAdmin = f
         </button>
       </div>
       <div style={{ fontSize: 12, color: 'var(--tf-muted)', lineHeight: 1.5 }}>
-        Put <strong>{ref}</strong> in a branch name (e.g. <code>feature/{ref}-short-name</code>), commit message or pull request title and TaskFlow links it automatically.
-        {canEdit && data && !data.connected && ' Connect your GitHub account in Settings → Integrations so your activity counts.'}
+        Include <strong>{ref}</strong> in a branch, commit or pull request to link it.
+        {canEdit && data && !data.connected && ' Connect GitHub in Settings first.'}
       </div>
 
       {(canEdit || data?.github_repo) && (
@@ -198,7 +198,7 @@ export default function TaskGithubSection({ taskId, canEdit = false, isAdmin = f
       )}
       {data?.github_repo && (
         <div style={{ fontSize: 11, color: 'var(--tf-muted)', marginTop: 4 }}>
-          A push or pull request by the assignee in <strong>{data.github_repo}</strong>{data.github_branch ? ` on ${data.github_branch}` : ''} moves this task to Done for approval, even without the task reference. This works through the GitHub App, or through your saved token (Settings → Notifications → GitHub), which is checked every minute or so.
+          Commits to <strong>{data.github_repo}</strong>{data.github_branch ? ` on ${data.github_branch}` : ''} send this task for approval.
         </div>
       )}
 

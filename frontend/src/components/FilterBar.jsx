@@ -1,17 +1,23 @@
 import React from 'react';
 import { Search, X } from 'lucide-react';
 
+// Only the statuses that kind of item can actually have, so no option filters the list down to nothing.
+const STATUS_OPTIONS = {
+  task: [['pending', 'Pending'], ['in_progress', 'In Progress'], ['submitted', 'Under review'], ['completed', 'Completed'], ['rejected', 'Rejected'], ['changes_requested', 'Changes Requested'], ['blocked', 'Blocked']],
+  meeting: [['scheduled', 'Scheduled'], ['submitted', 'Submitted'], ['completed', 'Completed'], ['changes_requested', 'Changes Requested'], ['cancelled', 'Cancelled']],
+};
+
 export default function FilterBar({
   filters,
   onChange,
   onClear,
   assignees = [],
-  includeType = false,
   includeAssignee = false,
+  kind = 'task',
   searchPlaceholder = 'Search tasks',
 }) {
-  const hasFilter =
-    filters.search || filters.status || filters.priority || filters.type || filters.assignee_id;
+  const statuses = STATUS_OPTIONS[kind] || STATUS_OPTIONS.task;
+  const hasFilter = filters.search || filters.status || filters.priority || filters.assignee_id;
 
   return (
     <div className="tf-filter-bar" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -25,24 +31,9 @@ export default function FilterBar({
           onChange={(e) => onChange({ ...filters, search: e.target.value })}
         />
       </div>
-      {includeType && (
-        <select className="select" style={{ width: 140 }} value={filters.type || ''} onChange={(e) => onChange({ ...filters, type: e.target.value })}>
-          <option value="">All Types</option>
-          <option value="task">Tasks</option>
-          <option value="meeting">Meetings</option>
-        </select>
-      )}
       <select className="select" style={{ width: 160 }} value={filters.status} onChange={(e) => onChange({ ...filters, status: e.target.value })}>
         <option value="">All Statuses</option>
-        <option value="pending">Pending</option>
-        <option value="in_progress">In Progress</option>
-        <option value="submitted">Under review</option>
-        <option value="completed">Completed</option>
-        <option value="rejected">Rejected</option>
-        <option value="changes_requested">Changes Requested</option>
-        <option value="blocked">Blocked</option>
-        <option value="scheduled">Scheduled</option>
-        <option value="cancelled">Cancelled</option>
+        {statuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select>
       <select className="select" style={{ width: 132 }} value={filters.priority} onChange={(e) => onChange({ ...filters, priority: e.target.value })}>
         <option value="">All Priorities</option>

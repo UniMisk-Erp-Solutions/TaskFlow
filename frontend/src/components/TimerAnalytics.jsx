@@ -406,12 +406,11 @@ function ListTools({ label, query, onQuery, placeholder, filters, filter, onFilt
   );
 }
 
-/** "Showing 8 of 21 · Show all 21" under a list that is longer than VISIBLE_LIMIT. */
+/** "Show all 21" under a list that is longer than VISIBLE_LIMIT. */
 function ShowMore({ total, expanded, onToggle, noun }) {
   if (total <= VISIBLE_LIMIT) return null;
   return (
     <div className="timer-show-more">
-      <span>{expanded ? `All ${total} ${noun}` : `Showing ${VISIBLE_LIMIT} of ${total} ${noun}`}</span>
       <button type="button" className="timer-ghost-btn" aria-expanded={expanded} onClick={onToggle}>
         {expanded ? 'Show fewer' : `Show all ${total}`}
         <ChevronDown size={14} aria-hidden="true" style={{ transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />
@@ -601,7 +600,7 @@ function PersonCard({ person, rows, averageSeconds, defaultOpen, showPerson, exp
                       </span>
                       <span className={`timer-status is-rank-${row.group.rank}`}>{row.group.label}</span>
                       <span className="timer-task-when" data-label="Started">
-                        {row.startedAt ? <>{formatWhen(row.startedAt)}<em>timer {clock(0)}</em></> : '—'}
+                        {row.startedAt ? formatWhen(row.startedAt) : '—'}
                       </span>
                       <span className="timer-task-when" data-label="Ended">
                         {row.active ? 'Running'
@@ -609,7 +608,7 @@ function PersonCard({ person, rows, averageSeconds, defaultOpen, showPerson, exp
                             : (row.group.tracked && row.group.rank === 0 ? 'Ongoing' : '—')}
                       </span>
                       <span className="timer-task-time">
-                        {row.group.tracked ? <><strong>{clock(row.seconds)}</strong><small>{fmt(row.seconds)}</small></> : ''}
+                        {row.group.tracked ? <strong>{fmt(row.seconds)}</strong> : ''}
                       </span>
                     </div>
                     {hasSegments && expanded && (
@@ -849,8 +848,6 @@ function TimerAnalyticsView({ tasks = [], sessions: allSessions = [], people = [
   );
   const views = CHART_VIEWS.filter((view) => !view.teamOnly || (seesTeam && personFilter === 'all'));
   const activeView = views.some((view) => view.key === chartView) ? chartView : 'project';
-  const periodLabel = PERIODS.find((item) => item.key === period)?.label || '';
-  const selectedPerson = personFilter !== 'all' ? personOptions.find((option) => option.id === personFilter) : null;
   const chartTitle = activeView === 'project' ? 'Time by project' : activeView === 'time' ? (granularity === 'hour' ? 'Time by hour of day' : period === 'all' ? 'Time per week' : 'Time per day') : 'Time by person';
   const renderPersonCard = (card) => (
     <PersonCard key={card.person.id} person={card.person} rows={card.rows} averageSeconds={card.averageSeconds} showPerson={seesTeam} defaultOpen={!seesTeam || personFilter !== 'all'} expandCommand={expandCommand} />
@@ -869,10 +866,6 @@ function TimerAnalyticsView({ tasks = [], sessions: allSessions = [], people = [
           ))}
         </div>
         <div className="timer-toolbar-group">
-        <div className="timer-segmented" role="group" aria-label="Group time data by">
-          <button type="button" className={granularity === 'day' ? 'is-active' : ''} aria-pressed={granularity === 'day'} onClick={() => setGranularity('day')}>Days</button>
-          <button type="button" className={granularity === 'hour' ? 'is-active' : ''} aria-pressed={granularity === 'hour'} onClick={() => setGranularity('hour')}>Hours</button>
-        </div>
         {seesTeam && (
           <label className="timer-person-select">
             <span>Person</span>
@@ -894,14 +887,20 @@ function TimerAnalyticsView({ tasks = [], sessions: allSessions = [], people = [
 
       <section className="timer-panel">
         <div className="timer-panel-heading">
-          <div>
-            <h2>{chartTitle}</h2>
-            <p>{periodLabel}{selectedPerson ? ` · ${selectedPerson.name}` : isAdmin ? ' · everyone' : seesTeam ? ' · you and your team' : ''}{activeView === 'project' ? ' · open a project to see it by task or by person' : ''}</p>
-          </div>
-          <div className="timer-segmented" role="group" aria-label="Chart view">
-            {views.map((view) => (
-              <button type="button" key={view.key} className={activeView === view.key ? 'is-active' : ''} aria-pressed={activeView === view.key} onClick={() => setChartView(view.key)}>{view.label}</button>
-            ))}
+          <div><h2>{chartTitle}</h2></div>
+          <div className="timer-panel-actions">
+            {/* Only the "Over time" chart can be grouped by day or by hour of day. */}
+            {activeView === 'time' && (
+              <div className="timer-segmented" role="group" aria-label="Group time data by">
+                <button type="button" className={granularity === 'day' ? 'is-active' : ''} aria-pressed={granularity === 'day'} onClick={() => setGranularity('day')}>Days</button>
+                <button type="button" className={granularity === 'hour' ? 'is-active' : ''} aria-pressed={granularity === 'hour'} onClick={() => setGranularity('hour')}>Hours</button>
+              </div>
+            )}
+            <div className="timer-segmented" role="group" aria-label="Chart view">
+              {views.map((view) => (
+                <button type="button" key={view.key} className={activeView === view.key ? 'is-active' : ''} aria-pressed={activeView === view.key} onClick={() => setChartView(view.key)}>{view.label}</button>
+              ))}
+            </div>
           </div>
         </div>
         {!chartHasData ? <div className="timer-empty">No tracked time for these filters.</div>
@@ -912,17 +911,19 @@ function TimerAnalyticsView({ tasks = [], sessions: allSessions = [], people = [
 
       {seesTeam && analytics.teamRows.length > 0 && (
         <section className="timer-panel">
-          <div className="timer-panel-heading"><div><h2>{isAdmin ? 'Everyone at a glance' : 'Your team at a glance'}</h2><p>Time each person tracked, on how many tasks and sessions, and when they last worked. Filtered to: {periodLabel.toLowerCase()}.</p></div></div>
+          <div className="timer-panel-heading"><div><h2>{isAdmin ? 'Everyone at a glance' : 'Your team at a glance'}</h2></div></div>
           <TeamGlance rows={analytics.teamRows} meId={profile?.id} />
         </section>
       )}
 
       <section className="timer-panel">
-        <div className="timer-panel-heading"><div><h2>{isAdmin ? 'People and task time' : seesTeam ? 'Team task time' : 'My task time'}</h2><p>{seesTeam ? 'Each person and task has its own timer total; open a person for every task, with start, pause and end times. Average completion uses approved tasks.' : 'Your recorded time is listed separately for each assigned task.'} Filtered to: {periodLabel.toLowerCase()}.</p></div>
-          <div className="timer-panel-actions">
-            <button type="button" className="timer-ghost-btn" onClick={() => setExpandCommand((c) => ({ version: c.version + 1, open: true }))}>Expand all</button>
-            <button type="button" className="timer-ghost-btn" onClick={() => setExpandCommand((c) => ({ version: c.version + 1, open: false }))}>Collapse all</button>
-          </div>
+        <div className="timer-panel-heading"><div><h2>{isAdmin ? 'People and task time' : seesTeam ? 'Team task time' : 'My task time'}</h2></div>
+          {analytics.peopleCards.length > 1 && (
+            <div className="timer-panel-actions">
+              <button type="button" className="timer-ghost-btn" onClick={() => setExpandCommand((c) => ({ version: c.version + 1, open: true }))}>Expand all</button>
+              <button type="button" className="timer-ghost-btn" onClick={() => setExpandCommand((c) => ({ version: c.version + 1, open: false }))}>Collapse all</button>
+            </div>
+          )}
         </div>
         {loading ? <div className="timer-empty">Loading timer data…</div> : !analytics.peopleCards.length ? <div className="timer-empty">No assigned tasks to show.</div>
           : seesTeam && analytics.peopleCards.length > 1 ? (

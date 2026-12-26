@@ -549,7 +549,7 @@ export default function TaskDetailModal({
                 {canSubmit && (
                   <>
                     <div className="form-group" style={{ margin: 0 }}>
-                      <label className="form-label">What did you change / complete? (optional)</label>
+                      <label className="form-label">Note (optional)</label>
                       <textarea
                         className="input tf-work-note-input"
                         rows={3}
@@ -573,11 +573,11 @@ export default function TaskDetailModal({
                 {canReview && (
                   <>
                     <div className="form-group" style={{ margin: 0 }}>
-                      <label className="form-label">Reviewer note (required to reject)</label>
+                      <label className="form-label">Note</label>
                       <textarea
                         className="input"
                         rows={3}
-                        placeholder="Optional for approve · required when rejecting…"
+                        placeholder="Required to reject"
                         value={reviewNote}
                         onChange={(e) => setReviewNote(e.target.value)}
                       />
@@ -702,7 +702,7 @@ export default function TaskDetailModal({
                       ) : (
                         s.title
                       )}
-                      <span style={{ color: 'var(--tf-muted)', marginLeft: 8 }}>{s.status}</span>
+                      <span style={{ marginLeft: 8 }}><StatusBadge status={s.status} /></span>
                     </li>
                   ))}
                 </ul>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sparkles } from 'lucide-react';
+import TaskFlowMark from './TaskFlowMark';
 
 export default function AiMessage({ role, content }) {
   const isAi = role === 'assistant';
@@ -19,7 +19,7 @@ export default function AiMessage({ role, content }) {
         }}
       >
         {isAi ? (
-          <Sparkles size={14} color="var(--color-primary)" strokeWidth={2} />
+          <span style={{ color: 'var(--color-primary)', display: 'inline-flex' }}><TaskFlowMark size={14} /></span>
         ) : (
           <div style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--color-on-primary)' }} />
         )}

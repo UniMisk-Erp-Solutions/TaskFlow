@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Hash, Lock, Search, Send, Trash2, ArrowLeft, ArrowDown, MessageSquarePlus, Paperclip, Mic, Square, Pencil, X,
+  Hash, Search, Send, Trash2, ArrowLeft, ArrowDown, MessageSquarePlus, Paperclip, Mic, Square, Pencil, X,
   FileText, Download, Reply, MoreVertical, Copy, Users, Plus, Check, LogOut, Crown, UserPlus, Info, PanelLeftClose, PanelLeftOpen,
   Play, Pause,
 } from 'lucide-react';
@@ -796,7 +796,6 @@ export default function ChatPage() {
   const [chatRoot, setChatRoot] = useState(null);
   useFitChatToViewport(chatRoot);
   const isWide = useIsWide();
-  const roomyComposer = useMedia('(min-width: 1000px)'); // room for the /name hint in the placeholder
   const [listOpen, setListOpen] = useState(() => readStored('taskflow:chat-list-open', '1') !== '0');
   const [listWidth, setListWidth] = useState(() => {
     const n = Number(readStored('taskflow:chat-list-width', LIST_DEFAULT));
@@ -1424,7 +1423,7 @@ export default function ChatPage() {
         {avatar}
         <span className="tf-chat-row-text">
           <span className="tf-chat-row-name">{title}</span>
-          <span className="tf-chat-row-sub">{sub}</span>
+          {sub && <span className="tf-chat-row-sub">{sub}</span>}
         </span>
         <span className="tf-chat-row-meta">
           <span className="tf-chat-row-time">{listTime(c.last_message_at)}</span>
@@ -1522,7 +1521,6 @@ export default function ChatPage() {
                   <Avatar name={u.full_name || u.email} person={u} />
                   <span className="tf-chat-row-text">
                     <span className="tf-chat-row-name">{u.full_name || u.email}</span>
-                    <span className="tf-chat-row-sub">Start a private chat</span>
                   </span>
                   <MessageSquarePlus size={15} className="tf-chat-row-icon" />
                 </button>
@@ -1536,7 +1534,7 @@ export default function ChatPage() {
               {shownGeneral && (
                 <>
                   <div className="tf-chat-section">Everyone</div>
-                  {convRow(shownGeneral, { title: shownGeneral.name || 'General', sub: 'The whole workspace', avatar: <Avatar group /> })}
+                  {convRow(shownGeneral, { title: shownGeneral.name || 'General', avatar: <Avatar group /> })}
                 </>
               )}
               {(listFilter !== 'unread' || shownChats.length > 0) && (
@@ -1552,7 +1550,7 @@ export default function ChatPage() {
               )}
               {shownChats.map((c) => (c.type === 'team'
                 ? convRow(c, { title: c.name, sub: membersLabel(c.chat_participants?.length || 0), avatar: <Avatar team /> })
-                : convRow(c, { title: titleOf(c), sub: 'Private', avatar: <Avatar name={titleOf(c)} person={memberById[peerIdOf(c)] || peerIdOf(c)} /> })))}
+                : convRow(c, { title: titleOf(c), avatar: <Avatar name={titleOf(c)} person={memberById[peerIdOf(c)] || peerIdOf(c)} /> })))}
             </>
           )}
         </div>
@@ -1611,8 +1609,6 @@ export default function ChatPage() {
           <div style={{ minWidth: 0, flex: 1 }}>
             <div className="tf-chat-head-title">{active ? titleOf(active) : ''}</div>
             <div className="tf-chat-head-sub">
-              {active?.type === 'direct' && <><Lock size={11} aria-hidden="true" /> Private · only you two can see this</>}
-              {active?.type === 'group' && 'Everyone in your workspace'}
               {active?.type === 'team' && membersLabel(active.chat_participants?.length || 0)}
             </div>
           </div>
@@ -1746,7 +1742,7 @@ export default function ChatPage() {
         {pending.length > 0 && (
           <div style={{ padding: 12, borderTop: '1px solid var(--tf-border)', background: 'var(--tf-pearl)' }}>
             <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--tf-muted)', marginBottom: 8 }}>
-              Ready to send {pending.length} {pending.length === 1 ? 'attachment' : 'attachments'} — add a caption below, then press Send (tip: you can also paste with Ctrl+V)
+              {pending.length} {pending.length === 1 ? 'attachment' : 'attachments'}
             </div>
             <div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 4 }}>
               {pending.map((p) => {
@@ -1823,7 +1819,7 @@ export default function ChatPage() {
                     e.currentTarget.form?.requestSubmit();
                   }
                 }}
-                placeholder={!active ? 'Pick a conversation to start' : pending.length ? 'Add a caption…' : active.type === 'direct' ? `Message ${titleOf(active)}` : roomyComposer ? `Message ${titleOf(active)} · /name for a private chat` : `Message ${titleOf(active)}`}
+                placeholder={!active ? 'Pick a conversation to start' : pending.length ? 'Add a caption…' : active.type === 'direct' ? `Message ${titleOf(active)}` : `Message ${titleOf(active)}`}
                 aria-label="Message"
                 disabled={composerDisabled}
                 className="tf-chat-input"
@@ -1840,9 +1836,6 @@ export default function ChatPage() {
               </button>
             </div>
           )}
-          {!recording && text.length > 0 && (
-            <div className="tf-chat-keys" aria-hidden="true"><kbd>Enter</kbd> to send · <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line</div>
-          )}
         </form>
       </div>
 
@@ -1852,7 +1845,7 @@ export default function ChatPage() {
           <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--tf-muted)', marginBottom: 6 }}>Group name</label>
           <input value={groupName} onChange={(e) => setGroupName(e.target.value)} maxLength={80} placeholder="e.g. Design team" aria-label="Group name" style={{ ...fieldStyle, marginBottom: 14 }} autoFocus />
           <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--tf-muted)', marginBottom: 6 }}>
-            Members ({groupSel.length} selected) — you are added automatically as admin
+            Members ({groupSel.length})
           </label>
           <MemberPicker people={others} selected={groupSel} onToggle={(id) => setGroupSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]))} />
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>

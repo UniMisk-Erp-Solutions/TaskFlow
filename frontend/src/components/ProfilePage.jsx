@@ -118,9 +118,6 @@ function AvatarEditor({ profile, onChanged }) {
       <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" onChange={pick} hidden />
       <AvatarCropper file={file} busy={busy} onCancel={() => setFile(null)} onDone={upload} />
       <div style={{ display: 'flex', justifyContent: 'center', gap: 6, marginTop: 10 }}>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => input.current?.click()} disabled={busy}>
-          {profile?.avatar_url ? 'Change photo' : 'Add photo'}
-        </button>
         {profile?.avatar_url && (
           <button type="button" className="btn btn-ghost btn-sm" onClick={remove} disabled={busy}>Remove</button>
         )}
@@ -163,11 +160,6 @@ export default function ProfilePage() {
 
   return (
     <section style={{ maxWidth: 980, margin: '0 auto' }}>
-      <div style={{ marginBottom: 22 }}>
-        <h2 style={{ color: 'var(--tf-text)', font: '600 25px var(--font-display)', margin: 0, letterSpacing: '-0.025em' }}>Your profile</h2>
-        <p style={{ color: 'var(--tf-muted)', fontSize: 14, margin: '7px 0 0' }}>Manage your account details and view your workspace access.</p>
-      </div>
-
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(230px, .8fr) minmax(320px, 1.4fr)', gap: 18, alignItems: 'start' }} className="tf-profile-grid">
         <div style={{ border: '1px solid var(--tf-border)', borderRadius: 18, background: 'var(--tf-panel)', padding: 24, textAlign: 'center' }}>
           <AvatarEditor profile={profile} onChanged={refreshProfile} />
@@ -179,7 +171,7 @@ export default function ProfilePage() {
           <div style={{ textAlign: 'left', marginTop: 18 }}>
             <Detail label="Workspace" value={profile?.organization_name || profile?.org?.name || (profile?.org_id ? 'Workspace member' : 'No workspace')} />
             <Detail label="Member since" value={joined} />
-            <Detail label="Account status" value={profile?.status === 'active' || !profile?.status ? 'Active' : profile.status.replaceAll('_', ' ')} />
+            {profile?.status && profile.status !== 'active' && <Detail label="Account status" value={profile.status.replaceAll('_', ' ')} />}
           </div>
         </div>
 
@@ -190,11 +182,6 @@ export default function ProfilePage() {
           <label style={{ display: 'block', color: 'var(--tf-muted)', fontSize: 13, marginBottom: 15 }}>
             Full name
             <input required maxLength={100} autoComplete="name" value={fullName} onChange={(event) => setFullName(event.target.value)} style={{ ...fieldStyle, display: 'block', marginTop: 7 }} />
-          </label>
-          <label style={{ display: 'block', color: 'var(--tf-muted)', fontSize: 13, marginBottom: 15 }}>
-            Email address
-            <div style={{ ...fieldStyle, marginTop: 7, opacity: .75 }}>{profile?.email || '—'}</div>
-            <span style={{ display: 'block', fontSize: 11, marginTop: 5 }}>Contact your workspace administrator to change your sign-in email.</span>
           </label>
           <label style={{ display: 'block', color: 'var(--tf-muted)', fontSize: 13, marginBottom: 20 }}>
             Phone number

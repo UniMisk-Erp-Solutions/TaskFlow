@@ -80,10 +80,11 @@ function Tile({ label, value, icon: Icon, tone = 'white', onClick, active }) {
   );
 }
 
+// The row under the page title: an optional short line on the left and the page's main buttons on the right.
 function Intro({ children, action }) {
   return (
     <div className="tf-mgr-intro">
-      <p>{children}</p>
+      {children ? <p>{children}</p> : <span />}
       {action}
     </div>
   );
@@ -148,14 +149,11 @@ function TaskCard({ task, profileById, onOpen, onEdit }) {
         {PRIORITY_TEXT[priority] && <span className={`tf-apv-prio is-${priority}`}>{PRIORITY_TEXT[priority]}</span>}
         <span className={`tf-apv-due${due.late ? ' is-late' : ''}`}><Clock size={12} aria-hidden="true" /> {due.text}</span>
       </div>
-      <div className="tf-apv-card-actions">
-        {onEdit
-          ? <button type="button" className="btn btn-ghost btn-sm" onClick={() => onEdit(task)}><Pencil size={14} aria-hidden="true" /> Edit</button>
-          : <span />}
-        <button type="button" className={`btn btn-sm tf-apv-approve tone-${toneFor(ids[0] || names[0])}`} onClick={() => onOpen(task)}>
-          <ArrowUpRight size={14} aria-hidden="true" /> Open
-        </button>
-      </div>
+      {onEdit && (
+        <div className="tf-apv-card-actions">
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => onEdit(task)}><Pencil size={14} aria-hidden="true" /> Edit</button>
+        </div>
+      )}
     </article>
   );
 }
@@ -495,9 +493,7 @@ export function TeamsPage({ data, tasks = [], startAdding = false }) {
             <button type="button" className="btn btn-primary btn-sm" onClick={startUser} disabled={adding}><UserPlus size={14} /> Add user</button>
           </div>
         )}
-      >
-        Your teams and the people in them. Work they submit comes to you for approval before it reaches an admin.
-      </Intro>
+      />
       <div className="tf-mgr-tiles">
         <Tile label="Teams" value={teams.length} icon={UsersRound} tone="ink" />
         <Tile label="People in your teams" value={inTeams.size} icon={Users} tone="lavender" />
@@ -542,7 +538,6 @@ export function TeamsPage({ data, tasks = [], startAdding = false }) {
       {loose.length > 0 && (
         <section className="tf-mgr-panel tf-team-loose" aria-labelledby="team-loose-title">
           <strong id="team-loose-title" className="tf-mgr-panel-title">Not in a team yet <span className="tf-mgr-count">{loose.length}</span></strong>
-          <p className="tf-mgr-muted">Use “Edit team” on a team to add them, so their work comes to you for approval.</p>
           <ul>
             {loose.map((p) => (
               <li key={p.id}><Avatar id={p.id} name={p.full_name || p.email} size="sm" /> <span>{p.full_name || p.email}</span></li>
@@ -621,9 +616,6 @@ function ReviewCard({ task, profileById, now, mode, onOpen, onApprove, onSendBac
           <strong>{names.join(', ') || 'Unassigned'}</strong>
           <span>{when}</span>
         </span>
-        <button type="button" className="tf-mgr-icon" aria-label={`Open ${task.title}`} title="Open task" onClick={() => onOpen(task)}>
-          <ArrowUpRight size={15} />
-        </button>
       </header>
 
       <button type="button" className="tf-apv-card-title" onClick={() => onOpen(task)}>{task.title}</button>
@@ -747,7 +739,6 @@ export function ApprovalsPage({ tasks: givenTasks, profileById, onOpen, currentU
 
   return (
     <div className="tf-mgr-page tf-apv">
-      <Intro>Your team submits work to you first. Approve it and it goes to an admin for the final approval, or send it back with a note.</Intro>
       <div className="tf-mgr-tiles tf-apv-tiles">
         <Tile label="Waiting for you" value={waiting.length} icon={ClipboardCheck} tone={view === 'waiting' ? 'ink' : 'lime'} onClick={() => switchView('waiting')} active={view === 'waiting'} />
         <Tile label="With an admin" value={withAdmin.length} icon={Send} tone={view === 'admin' ? 'ink' : 'lavender'} onClick={() => switchView('admin')} active={view === 'admin'} />
@@ -1025,14 +1016,10 @@ function TeamOrbit({ teammates, total, member, onMember, status, onStatus, onCle
       </div>
 
       <div className="tf-org-side tf-team-side">
-        <div className="tf-org-eyebrow">Team tasks</div>
         <h2 className="tf-org-title">{selected ? selected.name : teamLabel}</h2>
         <div className="tf-team-progress" role="img" aria-label={`${pct}% of these tasks are completed`}>
           <span style={{ width: `${pct}%` }} />
         </div>
-        <p className="tf-team-meta">
-          <b>{shownTotal}</b> {shownTotal === 1 ? 'task' : 'tasks'} <span aria-hidden="true">·</span> <b>{done}</b> completed <span aria-hidden="true">·</span> {pct}% done
-        </p>
         <ul className="tf-team-statuses" aria-label="Filter by status">
           {STATUS_FILTERS.map((s) => {
             const n = statusCount(s.value);
@@ -1050,7 +1037,7 @@ function TeamOrbit({ teammates, total, member, onMember, status, onStatus, onCle
         </ul>
         {focus && (
           <p className="tf-team-match" role="status">
-            <b>{matchCount}</b> of {teammates.length} {teammates.length === 1 ? 'teammate has' : 'teammates have'} tasks {focus.value === 'submitted' ? 'waiting for review' : focus.label.toLowerCase()}. They’re highlighted in the circle.
+            <b>{matchCount}</b> of {teammates.length} {teammates.length === 1 ? 'teammate has' : 'teammates have'} tasks {focus.value === 'submitted' ? 'waiting for review' : focus.label.toLowerCase()}.
           </p>
         )}
         {teammates.length > ORBIT_CHOICES[0] && countChoices.length > 1 && (
@@ -1125,7 +1112,7 @@ export function AssignTaskPage({ tasks, memberIds, profileById, designById = {},
   return (
     <div className="tf-mgr-page">
       <Intro action={<button type="button" className="btn btn-primary btn-sm" onClick={onNewTask} disabled={!memberIds.length}><Plus size={14} /> Assign task</button>}>
-        {memberIds.length ? 'See what your teammates are working on, and give a task to anyone in your teams.' : 'Make a team first, then you can assign tasks to its members.'}
+        {memberIds.length ? null : 'Make a team first, then you can assign tasks to its members.'}
       </Intro>
       {teamTasks.length > 0 && (
         <TeamOrbit

@@ -108,12 +108,6 @@ export default function MeetingFilesModal({ open, meeting, isAdmin, onClose }) {
               <button className="btn btn-primary btn-sm" type="button" onClick={handleUpload} disabled={uploading || !file}>
                 {uploading ? <span className="spinner" /> : 'Upload'}
               </button>
-              <button className="btn btn-ghost btn-sm" type="button" onClick={load} disabled={loading || uploading}>
-                Refresh
-              </button>
-            </div>
-            <div style={{ fontSize: 11, color: 'var(--tf-muted)', marginTop: 8 }}>
-              Only admins can upload. Employees can download.
             </div>
           </div>
         )}

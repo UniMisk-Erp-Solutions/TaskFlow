@@ -201,12 +201,6 @@ export default function MeetingForm({
         </div>
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {parentMeetingId && (
-            <div style={{ fontSize: 13, color: 'var(--tf-muted)', lineHeight: 1.5 }}>
-              This meeting will nest under the selected parent meeting.
-            </div>
-          )}
-
           <div className="form-group">
             <label className="form-label">Title</label>
             <input className="input" placeholder="e.g. Sprint planning" value={form.title} onChange={(e) => set('title', e.target.value)} />

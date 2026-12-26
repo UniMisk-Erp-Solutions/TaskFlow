@@ -370,7 +370,7 @@ export function NewUserForm({ teams, onBack, onCreate, id, backLabel }) {
     <div className="tf-nu" id={id}>
       <div className="tf-nu-head">
         <span className="tf-nu-head-mark" aria-hidden="true"><UserPlus size={18} /></span>
-        <div><h2>Add a new user</h2><p>They sign in with the email and password you set here, and show up in your teams below.</p></div>
+        <div><h2>Add a new user</h2></div>
         {onBack && <button type="button" className={`tf-nu-back${backLabel ? ' is-close' : ''}`} onClick={onBack}>{backLabel ? <><X size={15} /> {backLabel}</> : <><ArrowLeft size={15} style={{ transform: 'rotate(90deg)' }} /> Back to teams</>}</button>}
       </div>
       <div className="tf-nu-grid">
@@ -450,7 +450,7 @@ export function NewUserForm({ teams, onBack, onCreate, id, backLabel }) {
           <span className={`tf-nu-joins${team ? ` tone-${TONES[teamIndex % TONES.length]}` : ''}`}>
             {team ? <>Joins <b>{team.name}</b> · {team.members.length + 1} people</> : 'Not in a team yet'}
           </span>
-          <p>They’ll sign in with this email and password. You can add them to more teams later with “Edit team”.</p>
+          <p>They’ll sign in with this email and password.</p>
         </aside>
       </div>
     </div>
