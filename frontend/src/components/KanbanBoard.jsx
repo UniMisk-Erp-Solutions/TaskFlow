@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { uiZoom } from '../uiZoom';
 import { CalendarDays, Clock3, Filter, FolderKanban, GripVertical, Search, UserRound } from 'lucide-react';
 import { formatDate } from '../lib/dateFormat';
 import { KANBAN_COLUMNS, compareKanbanTasks, kanbanColumnForTask, priorityColor } from '../lib/kanban';
@@ -75,6 +76,7 @@ function BoardCard({ task, profileById, onOpen, onMove, onPointerDragStart, cons
   return (
     <article
       className={`kanban-card${isDragging ? ' is-pointer-dragging' : ''}`}
+      data-priority={task.priority || 'medium'}
       draggable={false}
       onPointerDown={(event) => !locked && onPointerDragStart(event, task)}
       onClick={(event) => {
@@ -131,7 +133,6 @@ function BoardCard({ task, profileById, onOpen, onMove, onPointerDragStart, cons
 
       <div className="kanban-card-meta">
         <div className="kanban-assignees" title={names.join(', ') || 'Unassigned'}>
-          <span className="kanban-meta-label">Assigned</span>
           <span className="kanban-meta-value">{names.length ? names.join(', ') : 'Unassigned'}</span>
         </div>
         {task.due_date && (
@@ -320,7 +321,6 @@ export default function KanbanBoard({
     if (firstPopulatedLane) setMobileLane(firstPopulatedLane.id);
   }, [mobileLane, visibleByColumn]);
 
-  const visibleTaskCount = Object.values(visibleByColumn).reduce((count, columnTasks) => count + columnTasks.length, 0);
   const timerSessionsByTask = useMemo(() => {
     const grouped = new Map();
     timerSessions.forEach((session) => {
@@ -510,7 +510,8 @@ export default function KanbanBoard({
         const { width, height } = runtime.previewSize;
         const previewX = runtime.x + width + 24 > window.innerWidth ? runtime.x - width - 14 : runtime.x + 14;
         const previewY = runtime.y + height + 24 > window.innerHeight ? runtime.y - height - 14 : runtime.y + 14;
-        dragPreviewRef.current.style.transform = `translate3d(${previewX}px, ${previewY}px, 0)`;
+        const z = uiZoom(); // screen pixels to CSS pixels (see uiZoom.js)
+        dragPreviewRef.current.style.transform = `translate3d(${previewX / z}px, ${previewY / z}px, 0)`;
       }
       const target = document.elementFromPoint(runtime.x, runtime.y);
       const targetPosition = getDropTarget({ clientX: runtime.x, clientY: runtime.y }, target);
@@ -611,7 +612,7 @@ export default function KanbanBoard({
                 </label>
                 <div className="kanban-filter-menu-actions">
                   <button type="button" className="kanban-filter-clear" onClick={() => setFilters((current) => ({ ...current, project: '', priority: '', assignee: '' }))}>Clear filters</button>
-                  <button type="button" className="kanban-filter-apply" onClick={() => setFiltersOpen(false)}>Apply filters</button>
+                  <button type="button" className="kanban-filter-apply" onClick={() => setFiltersOpen(false)}>Done</button>
                 </div>
               </div>
             )}
@@ -621,7 +622,7 @@ export default function KanbanBoard({
         {!isAdmin && (
           <div className="kanban-scope" role="group" aria-label="Board scope">
             <button type="button" className={scope === 'individual' ? 'is-active' : ''} aria-pressed={scope === 'individual'} onClick={() => changeScope('individual')} title="All your tasks: individual and project">
-              <UserRound size={14} aria-hidden="true" /> Individual
+              <UserRound size={14} aria-hidden="true" /> All
             </button>
             <button type="button" className={scope === 'project' ? 'is-active' : ''} aria-pressed={scope === 'project'} onClick={() => changeScope('project')} title="Only tasks that belong to a project">
               <FolderKanban size={14} aria-hidden="true" /> Project
@@ -632,7 +633,6 @@ export default function KanbanBoard({
           <Search size={16} aria-hidden="true" />
           <input value={filters.search} onChange={(event) => setFilter('search', event.target.value)} placeholder="Search tasks" aria-label="Search tasks" />
         </label>
-        <span className="kanban-result-count">{visibleTaskCount} task{visibleTaskCount === 1 ? '' : 's'}</span>
       </div>
 
       {scopeNotice && <div className="kanban-scope-notice" role="status">{scopeNotice}</div>}
@@ -683,7 +683,6 @@ export default function KanbanBoard({
               <header className="kanban-column-heading">
                 <div>
                   <h2>{column.label}<span className="kanban-count">{columnTasks.length}</span></h2>
-                  <p>{column.description}</p>
                 </div>
               </header>
               <div className={`kanban-column-cards${overColumn === column.id && dropTarget?.columnId === column.id && !dropTarget.beforeTaskId ? ' is-append-target' : ''}`}>
@@ -726,8 +725,9 @@ export default function KanbanBoard({
         <div
           ref={dragPreviewRef}
           className="kanban-drag-preview"
+          data-priority={dragPreview.task.priority || 'medium'}
           style={{
-            width: `min(${dragPreview.width}px, calc(100vw - 32px))`,
+            width: `min(${dragPreview.width}px, calc(calc(100vw / var(--tf-zoom, 1)) - 32px))`,
             '--kanban-priority': priorityColor(dragPreview.task.priority),
             transform: `translate3d(${(dragRuntimeRef.current?.x ?? 0) + 14}px, ${(dragRuntimeRef.current?.y ?? 0) + 14}px, 0)`,
           }}
@@ -800,7 +800,6 @@ export default function KanbanBoard({
           </div>
         </div>
       )}
-      <p className="kanban-hint"><span className="kanban-desktop-hint">Drag a card to change its lane.</span><span className="kanban-mobile-hint">Use the “Move to” control on a task to change its status.</span> Task priority colors: high pink, medium green, low blue.</p>
     </section>
   );
 }

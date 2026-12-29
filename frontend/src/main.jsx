@@ -1,9 +1,11 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
+import './theme-dark.css'; // dark dashboard look (palette glows, grain, glass); see the file header
 import App from './App';
 import MaintenanceGate from './MaintenanceGate';
 import { registerServiceWorker } from './pwa/registerSW';
+import { installVanishingScrollbars } from './vanishingScrollbars';
 
 // Log the build timestamp on every boot so you can verify the exact deployed
 // version from the browser console (handy when CDN / Coolify caching is suspect).
@@ -23,6 +25,7 @@ if (window.location.pathname !== '/' && !window.location.pathname.includes('.'))
 }
 
 registerServiceWorker();
+installVanishingScrollbars();
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

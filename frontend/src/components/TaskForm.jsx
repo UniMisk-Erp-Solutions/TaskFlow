@@ -93,12 +93,6 @@ export default function TaskForm({
         </div>
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {parentId && (
-            <div style={{ fontSize: 13, color: 'var(--tf-muted)', lineHeight: 1.5 }}>
-              This task will be linked under the selected parent task.
-            </div>
-          )}
-
           <div className="form-group">
             <label className="form-label">Title</label>
             <input className="input" placeholder="e.g. Prepare Q3 report" value={form.title} onChange={(e) => set('title', e.target.value)} />
@@ -124,7 +118,7 @@ export default function TaskForm({
                   }
                 }}
               >
-                <option value="">Not a subtask — standalone task</option>
+                <option value="">None</option>
                 {parentChoices.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
                 {parentId && !parentChoices.some((t) => t.id === parentId) && <option value={parentId}>Selected parent task</option>}
               </select>
@@ -186,7 +180,7 @@ export default function TaskForm({
               className="input"
               value={form.github_repo}
               onChange={(e) => set('github_repo', e.target.value)}
-              placeholder="owner/repo, e.g. UniMisk-Erp-Solutions/TaskFlow"
+              placeholder="owner/repo"
               autoComplete="off"
               maxLength={300}
             />
@@ -196,14 +190,14 @@ export default function TaskForm({
                 style={{ marginTop: 6 }}
                 value={form.github_branch}
                 onChange={(e) => set('github_branch', e.target.value)}
-                placeholder="Branch (optional) — leave empty for any branch"
+                placeholder="Branch (optional)"
                 autoComplete="off"
                 maxLength={250}
                 aria-label="GitHub branch"
               />
             )}
             <div style={{ fontSize: 11, color: 'var(--tf-muted)', marginTop: 4 }}>
-              When the assignee pushes or opens a pull request in this repository, the task moves to Done for approval.
+              Pushes and pull requests here send the task for approval.
             </div>
           </div>
 

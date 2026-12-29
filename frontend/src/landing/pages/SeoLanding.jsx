@@ -6,7 +6,7 @@ import { getRoute } from '../../seo/schema.js';
 import Seo from '../../seo/Seo';
 
 export const proseStyle = { fontSize: 17, lineHeight: 1.7, color: tone.muted, margin: '0 0 16px' };
-export const h2Style = { ...display, fontSize: 'clamp(24px, 3.2vw, 32px)', fontWeight: 600, lineHeight: 1.2, letterSpacing: '-0.02em', color: tone.fg, margin: '0 0 16px' };
+export const h2Style = { ...display, fontSize: 'clamp(24px, calc(3.2vw / var(--tf-zoom, 1)), 32px)', fontWeight: 600, lineHeight: 1.2, letterSpacing: '-0.02em', color: tone.fg, margin: '0 0 16px' };
 
 export function Breadcrumbs({ trail }) {
   return (

@@ -16,7 +16,8 @@ const organization = {
 const website = {
   '@type': 'WebSite',
   '@id': `${SITE_URL}/#website`,
-  url: SITE_URL,
+  // Exactly the home page's canonical URL (with the trailing slash): Google matches the two before trusting the site name.
+  url: `${SITE_URL}/`,
   name: SITE_NAME,
   // Google reads the site name shown above a search result from here (home page), so give it the exact brand and common spellings.
   alternateName: ['Taskflow', 'TaskFlow task manager'],

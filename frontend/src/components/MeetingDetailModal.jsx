@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { X, Pencil } from 'lucide-react';
 import api from '../api';
 import supabase from '../supabaseClient';
+import { realtimeOff } from '../realtimeState';
 import MultiEmployeeSelect from './MultiEmployeeSelect';
 import ProjectSelect from './ProjectSelect';
 import { PriorityBadge } from './StatusBadge';
@@ -177,7 +178,7 @@ export default function MeetingDetailModal({
 
   useEffect(() => {
     if (!open || !meeting?.id) return undefined;
-    if (import.meta.env.VITE_DISABLE_REALTIME === 'true') return undefined;
+    if (realtimeOff()) return undefined;
     const channel = supabase
       .channel(`meeting-history:${meeting.id}:${Math.random().toString(36).slice(2)}`)
       .on(
@@ -317,7 +318,7 @@ export default function MeetingDetailModal({
 
   return (
     <div className="overlay" role="presentation">
-      <div className="modal" style={{ maxWidth: 560, width: '100%', maxHeight: '90vh', overflowY: 'auto' }} role="dialog" aria-modal="true">
+      <div className="modal" style={{ maxWidth: 560, width: '100%', maxHeight: 'calc(90vh / var(--tf-zoom, 1))', overflowY: 'auto' }} role="dialog" aria-modal="true">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
           <h2 style={{ margin: 0, fontSize: 16 }}>{editMode ? 'Edit meeting' : 'Meeting'}</h2>
           <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
@@ -413,7 +414,7 @@ export default function MeetingDetailModal({
                 {canSubmit && (
                   <>
                     <div className="form-group" style={{ margin: 0 }}>
-                      <label className="form-label">What did you change / complete? (optional)</label>
+                      <label className="form-label">Note (optional)</label>
                       <textarea
                         className="input"
                         rows={3}
@@ -437,11 +438,11 @@ export default function MeetingDetailModal({
                 {canReview && (
                   <>
                     <div className="form-group" style={{ margin: 0 }}>
-                      <label className="form-label">Reviewer note (required to request changes)</label>
+                      <label className="form-label">Note</label>
                       <textarea
                         className="input"
                         rows={3}
-                        placeholder="Optional for approve · required when requesting changes…"
+                        placeholder="Required to request changes"
                         value={reviewNote}
                         onChange={(e) => setReviewNote(e.target.value)}
                       />

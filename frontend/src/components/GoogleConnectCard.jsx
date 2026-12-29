@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
+import IntegrationCard from './IntegrationCard';
 import { useAuth } from '../AuthContext';
 import {
   connect as gcalConnect,
@@ -14,12 +15,6 @@ import {
  * compiled JS anyway and is visible in network requests), so it's safe to
  * reflect it back to the user. Truncated for readability.
  */
-function detectedClientId() {
-  const v = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
-  if (!v) return null;
-  if (v.length <= 16) return v;
-  return `${v.slice(0, 8)}…${v.slice(-12)}`;
-}
 
 /**
  * Reusable Google account connection card.
@@ -93,7 +88,7 @@ function SignInWithGoogleButton({ onClick, busy, fullWidth = false }) {
   );
 }
 
-export default function GoogleConnectCard({ variant = 'card' }) {
+export default function GoogleConnectCard({ variant = 'card', collapsible = false }) {
   const { profile } = useAuth();
   const uid = profile?.id || 'anon';
   const [tick, setTick] = useState(0);
@@ -135,16 +130,7 @@ export default function GoogleConnectCard({ variant = 'card' }) {
 
   // Inline variant — used in the Calendar page header
   if (variant === 'inline') {
-    if (!configured) {
-      return (
-        <span
-          style={inlineMutedChip}
-          title="Set VITE_GOOGLE_CLIENT_ID in your build env (Render / Vercel / Coolify) and redeploy. After that, every user — admin or employee — can connect their own Gmail in one click."
-        >
-          Google sync not enabled in this build
-        </span>
-      );
-    }
+    if (!configured) return null; // nothing anyone can click until Google is set up for this workspace
     if (connected) {
       return (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -166,89 +152,27 @@ export default function GoogleConnectCard({ variant = 'card' }) {
     );
   }
 
-  // Card variant — used in Settings
+  // Card variant — used in Settings (folded behind a dropdown arrow there)
   return (
-    <div
-      style={{
-        border: '1px solid var(--tf-border)',
-        borderRadius: 14,
-        background: 'var(--tf-panel)',
-        padding: 20,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 16,
-      }}
+    <IntegrationCard
+      collapsible={collapsible}
+      icon={<GoogleG size={22} />}
+      iconStyle={{ background: '#fff', border: '1px solid var(--tf-border)' }}
+      title="Google Calendar"
+      badge={connected && <span style={connectedPill}><CheckCircle2 size={13} /> Connected</span>}
+      description={connected
+        ? <>New meetings can be added to <strong style={{ color: 'var(--tf-text)' }}>{email || 'your Google Calendar'}</strong>.</>
+        : configured ? <>Add your meetings to Google Calendar. We only ask to create events.</> : null}
     >
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
-        <div
-          style={{
-            width: 44, height: 44, borderRadius: 12,
-            background: '#fff',
-            border: '1px solid var(--tf-border)',
-            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-            flexShrink: 0,
-          }}
-        >
-          <GoogleG size={22} />
-        </div>
-        <div style={{ flex: 1, minWidth: 200 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: 'var(--tf-text)', letterSpacing: '-0.005em' }}>
-              Google Calendar
-            </h3>
-            {connected && (
-              <span style={connectedPill}>
-                <CheckCircle2 size={13} />
-                Connected
-              </span>
-            )}
-          </div>
-          <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--tf-muted)', lineHeight: 1.55 }}>
-            {connected
-              ? <>Meetings you create can be pushed straight to <strong style={{ color: 'var(--tf-text)' }}>{email || 'your Google Calendar'}</strong>. Toggle the option on the New Meeting form.</>
-              : <>Sign in once with Google. Choose any account you're already signed into — we'll only ask for permission to create calendar events.</>
-            }
-          </p>
-        </div>
-      </div>
 
       {!configured && (
-        <div style={infoBox}>
-          <strong style={{ color: 'var(--tf-text)' }}>Google sync isn't enabled in this build.</strong>
-          <div style={{ marginTop: 6 }}>
-            Whoever deploys TaskFlow needs to set <code style={codeChip}>VITE_GOOGLE_CLIENT_ID</code> in
-            the production build environment and redeploy.
-            <br />
-            <strong>Vite reads <code style={codeChip}>.env.production</code> on build, not <code style={codeChip}>.env</code></strong> —
-            if both files exist, <code style={codeChip}>.env.production</code> wins. Make sure the var
-            is set there (or in Render / Vercel / Coolify env settings), then trigger a rebuild.
-            <br />
-            Once that's done, every user — <strong>admin and employee alike</strong> — can connect
-            their own Gmail in one click; nobody else's permission is required.
-          </div>
-          <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed var(--tf-border)', fontSize: 11 }}>
-            Detected at build:&nbsp;
-            <code style={codeChip}>VITE_GOOGLE_CLIENT_ID = (empty)</code>
-          </div>
-        </div>
-      )}
-
-      {configured && (
-        <div style={{ fontSize: 11, color: 'var(--tf-muted)', marginTop: -4 }}>
-          Detected client id:&nbsp;
-          <code style={codeChip}>{detectedClientId()}</code>
-        </div>
+        <div style={infoBox}>Google Calendar isn’t set up for this workspace yet.</div>
       )}
 
       {configured && !connected && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <SignInWithGoogleButton onClick={() => doConnect('consent')} busy={busy} />
           {err && <div style={errorBox}>{err}</div>}
-          <ul style={featureList}>
-            <li>One click — no copy-pasting of API keys</li>
-            <li>Pick any Gmail you're signed into in this browser</li>
-            <li>Disconnect any time, your data stays in TaskFlow</li>
-          </ul>
         </div>
       )}
 
@@ -274,7 +198,7 @@ export default function GoogleConnectCard({ variant = 'card' }) {
           </button>
         </div>
       )}
-    </div>
+    </IntegrationCard>
   );
 }
 
@@ -290,30 +214,6 @@ const connectedPill = {
   border: '1px solid rgba(26,174,57,0.30)',
   fontSize: 12,
   fontWeight: 600,
-};
-
-const inlineMutedChip = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: 6,
-  padding: '6px 10px',
-  borderRadius: 999,
-  background: 'var(--tf-pearl)',
-  color: 'var(--tf-muted)',
-  border: '1px dashed var(--tf-border)',
-  fontSize: 12,
-  fontWeight: 500,
-};
-
-const featureList = {
-  margin: 0,
-  paddingLeft: 18,
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 4,
-  fontSize: 12,
-  color: 'var(--tf-muted)',
-  lineHeight: 1.55,
 };
 
 const errorBox = {
@@ -333,15 +233,4 @@ const infoBox = {
   background: 'var(--tf-pearl)',
   border: '1px solid var(--tf-border)',
   lineHeight: 1.55,
-};
-
-const codeChip = {
-  display: 'inline-block',
-  padding: '1px 6px',
-  borderRadius: 4,
-  background: 'var(--tf-panel)',
-  border: '1px solid var(--tf-border)',
-  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-  fontSize: 11,
-  color: 'var(--tf-text)',
 };

@@ -1,0 +1,232 @@
+/* ═══════════════════════════════════════════════════════════════════════════════════════════════════════
+ * DARK THEME FOR THE DASHBOARDS
+ *
+ * Same palette and same layout as the light theme, on a deep ink page:
+ *   • the light theme's rules are mirrored for dark in theme-dark.generated.css (scripts/build-dark-theme.mjs):
+ *     white cards → dark cards, black pills → off-white pills, pastel surfaces stay pastel with ink text;
+ *   • this file adds the atmosphere: soft glows in the palette's lavender, sky, lime and mint behind everything, a
+ *     fine film grain over it, glassy cards, and grainy gradient "hero" tiles where the light theme had its one
+ *     black tile.
+ *
+ * Only these colours are used (the light theme's palette):
+ *   ink #111114 · off-white #f4f4f1 · greys #3c3c44 #74747d · primary #5b45d6 / #3a2a99 / #2b1f78
+ *   pastels lime #e4f56c · lavender #d7cefb #ab9cf4 · sky #cfe2f3 #8fbde8 · mint #d5eee1 #6fcb98 · yellow #f6eba0
+ *   rose #f9dbe4 · red #ef4444
+ *
+ * Scoped to `data-app` (set by ThemeContext while a dashboard is on screen), so the public site and login keep their
+ * own look.
+ * ═══════════════════════════════════════════════════════════════════════════════════════════════════════ */
+@import './theme-dark.generated.css';
+
+:root[data-theme="dark"][data-app] {
+  color-scheme: dark;
+
+  /* Colours the generated rules use. */
+  --dk-page: #0b0b0f;
+  --dk-card: #141418;
+  --dk-card-solid: #141418;
+  --dk-sunk: #101014;           /* a panel set slightly back from the cards (light theme's off-white panels) */
+  --dk-soft: #1e1e24;
+  --dk-soft-2: #282830;
+  --dk-line: rgba(244, 244, 241, 0.08);
+  --dk-line-strong: rgba(244, 244, 241, 0.16);
+  --dk-text: #f4f4f1;
+  --dk-sub: #cfcfd3;
+  --dk-muted: #9a9aa3;
+  --dk-faint: #5f5f68;
+  --dk-solid: #f4f4f1;          /* where the light theme used a solid black: pills, chips, the current page */
+  --dk-solid-hover: #e4e4de;
+  --dk-on-solid: #111114;
+  --dk-on-pastel: #111114;
+
+  /* Glass for the big cards: a faint top sheen over a translucent ink, so the glows show through softly. */
+  --dk-glass: linear-gradient(180deg, rgba(244, 244, 241, 0.05) 0%, rgba(244, 244, 241, 0.012) 38%, rgba(244, 244, 241, 0) 100%), rgba(19, 19, 24, 0.74);
+  --dk-glass-shadow: inset 0 1px 0 rgba(244, 244, 241, 0.06), 0 22px 44px -30px rgba(0, 0, 0, 0.85);
+
+  /* Fine film grain (an SVG noise tile). */
+  --dk-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .6 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+
+  /* The hero tile: deep primary purple into sky, with grain. */
+  --dk-hero:
+    var(--dk-grain),
+    radial-gradient(120% 95% at 0% 0%, rgba(171, 156, 244, 0.55) 0%, rgba(171, 156, 244, 0) 55%),
+    radial-gradient(90% 85% at 100% 100%, rgba(143, 189, 232, 0.5) 0%, rgba(143, 189, 232, 0) 60%),
+    radial-gradient(60% 60% at 85% 10%, rgba(228, 245, 108, 0.16) 0%, rgba(228, 245, 108, 0) 60%),
+    linear-gradient(140deg, #3a2a99 0%, #2b1f78 48%, #1a1a33 100%);
+
+  /* Pastels: the same as the light theme. */
+  --tint-lime: #e4f56c;
+  --tint-lavender: #d7cefb;
+  --tint-sky: #cfe2f3;
+  --tint-mint: #d5eee1;
+  --tint-yellow: #f6eba0;
+  --tint-rose: #f9dbe4;
+
+  /* App tokens. */
+  --color-primary: #ab9cf4;
+  --color-primary-focus: #c2b8ff;
+  --color-primary-deep: #5b45d6;
+  --color-primary-on-dark: #c2b8ff;
+  --color-action: #f4f4f1;          /* main buttons: an off-white pill with ink text (the light theme's black pill) */
+  --color-action-focus: #e4e4de;
+  --color-on-primary: #111114;
+  --color-nav-black: #0b0b0f;
+
+  --color-ink: #f4f4f1;
+  --color-ink-muted-80: #cfcfd3;
+  --color-ink-muted-48: #9a9aa3;
+  --color-canvas: #141418;
+  --color-canvas-parchment: #0b0b0f;
+  --color-surface-pearl: #1e1e24;
+  --color-surface-chip: rgba(244, 244, 241, 0.08);
+  --color-hairline: rgba(244, 244, 241, 0.08);
+  --color-divider-soft: rgba(244, 244, 241, 0.05);
+
+  --tf-page: #0b0b0f;
+  --tf-panel: #141418;
+  --tf-border: rgba(244, 244, 241, 0.08);
+  --tf-border-soft: rgba(244, 244, 241, 0.08);
+  --tf-text: #f4f4f1;
+  --tf-muted: #9a9aa3;
+  --tf-subhead: #cfcfd3;
+  --tf-pearl: #1e1e24;
+  --tf-nav: #0b0b0f;
+  --tf-glass-bg: rgba(14, 14, 18, 0.72);
+  --tf-glass-border: rgba(244, 244, 241, 0.08);
+  --tf-focus-ring: rgba(171, 156, 244, 0.38);
+  --tf-scroll-thumb: rgba(244, 244, 241, 0.22);
+
+  /* Status pills in the palette, as in the light theme (in progress is the solid pill). */
+  --st-neutral: #cfcfd3;  --st-neutral-bg: rgba(244, 244, 241, 0.09);
+  --st-purple: #111114;   --st-purple-bg: #f4f4f1;
+  --st-orange: #5e4a00;   --st-orange-bg: #f6eba0;
+  --st-green: #1b6740;    --st-green-bg: #d5eee1;
+  --st-red: #ffffff;      --st-red-bg: #ef4444;
+  --st-blue: #1b4570;     --st-blue-bg: #cfe2f3;
+  --st-pink: #8f1f36;     --st-pink-bg: #f9dbe4;
+  --status-success: #6fcb98;
+  --status-success-bg: rgba(111, 203, 152, 0.16);
+  --status-warning: #ebd15c;
+  --status-warning-bg: rgba(235, 209, 92, 0.16);
+  --status-danger: #ef4444;
+  --status-danger-bg: rgba(239, 68, 68, 0.18);
+  --status-info: #ab9cf4;
+  --status-info-bg: rgba(171, 156, 244, 0.16);
+}
+
+/* ── Atmosphere: glows in the palette behind the whole app, and grain over it ───────────────────────── */
+:root[data-theme="dark"][data-app] body { background: var(--dk-page); }
+:root[data-theme="dark"][data-app] .tf-app-shell,
+:root[data-theme="dark"][data-app] .tf-personal {
+  background:
+    radial-gradient(55% 45% at 8% -6%, rgba(91, 69, 214, 0.34) 0%, rgba(91, 69, 214, 0) 70%),
+    radial-gradient(42% 38% at 104% 4%, rgba(143, 189, 232, 0.16) 0%, rgba(143, 189, 232, 0) 70%),
+    radial-gradient(48% 42% at 92% 108%, rgba(171, 156, 244, 0.18) 0%, rgba(171, 156, 244, 0) 70%),
+    radial-gradient(34% 30% at -4% 104%, rgba(228, 245, 108, 0.07) 0%, rgba(228, 245, 108, 0) 70%),
+    radial-gradient(30% 26% at 52% 60%, rgba(111, 203, 152, 0.05) 0%, rgba(111, 203, 152, 0) 70%),
+    var(--dk-page);
+  background-attachment: fixed;
+}
+/* The grain sits on body (not on the app shell's own ::before/::after, which the phone Home uses for its glows). */
+:root[data-theme="dark"][data-app] body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  background-image: var(--dk-grain);
+  background-size: 180px 180px;
+  opacity: 0.05;
+  mix-blend-mode: overlay;
+}
+
+/* ── Glass cards ────────────────────────────────────────────────────────────────────────────────────── */
+:root[data-theme="dark"][data-app] :is(
+  .card, .tf-panel, .tf-ov-card, .kanban-column, .tf-apv-card, .timer-panel, .tf-org, .tf-mgr-panel,
+  .tf-project-card, .tf-leave-form, .tf-ls-card, .tf-lc, .tf-lr, .tf-leave-empty,
+  .tf-stat-mini:not(.tone-ink), .tf-stat-row > .tf-stat:not(.tone-ink), .tf-mgr-tile:not(.tone-ink),
+  .tf-leave-stat:not(.is-pending), .timer-summary-card:not(:first-child)
+) {
+  background: var(--dk-glass) !important;
+  border-color: var(--dk-line) !important;
+  box-shadow: var(--dk-glass-shadow) !important;
+}
+:root[data-theme="dark"][data-app] :is(.tf-apv-card, .tf-project-card, .kanban-column, .tf-stat-mini, .tf-mgr-tile):hover {
+  border-color: var(--dk-line-strong) !important;
+}
+
+/* Sidebar and top bar: glass over the glow. */
+:root[data-theme="dark"][data-app] .taskflow-sidebar {
+  background: linear-gradient(180deg, rgba(91, 69, 214, 0.1) 0%, rgba(91, 69, 214, 0) 40%), rgba(13, 13, 17, 0.78) !important;
+  border-right-color: var(--dk-line) !important;
+  backdrop-filter: blur(18px) saturate(1.2);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+}
+:root[data-theme="dark"][data-app] .taskflow-sidebar nav button[aria-current="page"] {
+  box-shadow: 0 8px 22px -12px rgba(171, 156, 244, 0.55);
+}
+
+/* ── Hero tiles: where the light theme had its one black tile, a grainy purple → sky gradient ───────── */
+:root[data-theme="dark"][data-app] :is(
+  .tf-stat-mini.tone-ink, .tf-stat-row > .tf-stat.tone-ink, .tf-mgr-tile.tone-ink, .tf-leave-stat.is-pending,
+  .timer-summary-card:first-child
+) {
+  background: var(--dk-hero) !important;
+  background-size: 180px 180px, auto, auto, auto, auto !important;
+  border-color: rgba(171, 156, 244, 0.35) !important;
+  color: #f4f4f1 !important;
+  box-shadow: inset 0 1px 0 rgba(244, 244, 241, 0.16), 0 24px 48px -26px rgba(91, 69, 214, 0.7) !important;
+}
+:root[data-theme="dark"][data-app] .tf-stat-mini.tone-ink .tf-stat-mini-label,
+:root[data-theme="dark"][data-app] .tf-stat.tone-ink > div:first-child,
+:root[data-theme="dark"][data-app] .tf-leave-stat.is-pending .tf-leave-stat-label,
+:root[data-theme="dark"][data-app] .timer-summary-card:first-child span { color: rgba(244, 244, 241, 0.72) !important; }
+:root[data-theme="dark"][data-app] .tf-stat-mini.tone-ink .tf-stat-mini-value,
+:root[data-theme="dark"][data-app] .tf-stat.tone-ink > div:last-child,
+:root[data-theme="dark"][data-app] .tf-leave-stat.is-pending .tf-leave-stat-value,
+:root[data-theme="dark"][data-app] .timer-summary-card:first-child strong,
+:root[data-theme="dark"][data-app] .tf-mgr-tile.tone-ink :is(strong, b, .tf-mgr-tile-value) { color: #f4f4f1 !important; }
+:root[data-theme="dark"][data-app] .tf-mgr-tile.tone-ink :is(span, small, p):not(.tf-mgr-chip) { color: rgba(244, 244, 241, 0.72) !important; }
+:root[data-theme="dark"][data-app] .tf-stat-mini.tone-ink .tf-stat-mini-arrow { border-color: rgba(244, 244, 241, 0.3); color: #f4f4f1; }
+:root[data-theme="dark"][data-app] .timer-summary-card:first-child svg { color: #e4f56c; }
+
+/* ── Calendar: the pastel panel stays (as in light), glowing softly on the dark page ────────────────── */
+:root[data-theme="dark"][data-app] .calendar-month {
+  box-shadow: 0 30px 70px -40px rgba(171, 156, 244, 0.6), 0 0 0 1px rgba(244, 244, 241, 0.06);
+}
+
+/* ── Inputs, menus and pop-ups: solid ink so text stays crisp ───────────────────────────────────────── */
+:root[data-theme="dark"][data-app] .modal {
+  background: linear-gradient(180deg, rgba(171, 156, 244, 0.06) 0%, rgba(171, 156, 244, 0) 30%), #141418;
+  border-color: var(--dk-line-strong);
+  box-shadow: 0 40px 90px -40px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(171, 156, 244, 0.08);
+}
+:root[data-theme="dark"][data-app] .overlay::before { background: rgba(5, 5, 8, 0.6); }
+:root[data-theme="dark"][data-app] option { background: var(--dk-card-solid); color: var(--dk-text); }
+:root[data-theme="dark"][data-app] :is(.input, .select, textarea.input):focus {
+  border-color: rgba(171, 156, 244, 0.6);
+  box-shadow: 0 0 0 3px var(--tf-focus-ring);
+}
+
+/* Buttons: the main action is the off-white pill; it glows faintly lavender on hover. */
+:root[data-theme="dark"][data-app] .btn-primary:hover:not(:disabled) { box-shadow: 0 10px 26px -14px rgba(171, 156, 244, 0.7); }
+:root[data-theme="dark"][data-app] .btn-ghost {
+  background: rgba(244, 244, 241, 0.04);
+  border-color: var(--dk-line-strong);
+  color: var(--dk-text);
+}
+:root[data-theme="dark"][data-app] .btn-ghost:hover:not(:disabled) { background: rgba(244, 244, 241, 0.09); border-color: rgba(244, 244, 241, 0.24); }
+
+/* Team circle and org rings: the halo picks up the glow. */
+:root[data-theme="dark"][data-app] .tf-team-halo {
+  background: radial-gradient(circle, rgba(171, 156, 244, 0.1) 0%, rgba(143, 189, 232, 0.05) 55%, rgba(244, 244, 241, 0.02) 100%) !important;
+  box-shadow: inset 0 0 0 1px rgba(171, 156, 244, 0.14), 0 30px 80px -40px rgba(91, 69, 214, 0.55) !important;
+}
+
+/* Text selection in the palette. */
+:root[data-theme="dark"][data-app] ::selection { background: rgba(171, 156, 244, 0.4); color: #f4f4f1; }
+
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-theme="dark"][data-app] { --dk-glass: #141418; }
+  :root[data-theme="dark"][data-app] .taskflow-sidebar { backdrop-filter: none; -webkit-backdrop-filter: none; background: #0f0f13 !important; }
+}

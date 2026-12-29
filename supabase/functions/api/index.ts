@@ -5,6 +5,12 @@ import {
   type GhFetch, type GithubHooks,
 } from "./github.ts";
 import { accessState, TRIAL_DAYS, validateInquiry, type OrgBilling } from "./billing.ts";
+import { checkinDayError, HABIT_HISTORY_DAYS, HABIT_LIMIT, parseCheckinValue, parseHabitInput, parseHierarchy, type HabitKind } from "./habits.ts";
+import {
+  ACCESS_TOKEN_TTL_S, authServerMetadata, GRANT_TTL_S, handleRpc, isAllowedRedirectUri, MCP_SCOPE, pkceMatches,
+  protectedResourceMetadata, randomToken, REFRESH_TOKEN_TTL_S, sha256Hex, validateRegistration, wwwAuthenticate,
+  type McpUser,
+} from "./mcp.ts";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Inlined push module. Nothing here loads Node-only npm modules at module
@@ -85,6 +91,25 @@ function pushAllows(prefs: Record<string, unknown> | null, category: PushCategor
   if (category === "meeting_update") return !!prefs.notify_meeting_updates;
   if (category === "chat_message") return true; // chat follows the master push switch
   return false;
+}
+
+// { admin|manager|employee: { split, desktop: [hidden tile ids], phone: [hidden tile ids] } }; null clears it.
+function cleanDashboardTiles(raw: unknown): Record<string, unknown> | null | undefined {
+  if (raw === null) return null;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const ids = (v: unknown) =>
+    Array.isArray(v)
+      ? [...new Set(v.filter((x): x is string => typeof x === "string" && /^[a-z0-9-]{1,40}$/.test(x)))].slice(0, 30)
+      : [];
+  const out: Record<string, unknown> = {};
+  for (const board of ["admin", "manager", "employee"]) {
+    const v = (raw as Record<string, unknown>)[board];
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      const layout = v as Record<string, unknown>;
+      out[board] = { split: layout.split === true, desktop: ids(layout.desktop), phone: ids(layout.phone) };
+    }
+  }
+  return out;
 }
 
 async function getOrCreatePushPrefs(userId: string) {
@@ -231,13 +256,20 @@ async function handleNotificationRoutes(
       "notify_task_updates",
       "notify_meeting_updates",
     ] as const;
-    const next: Record<string, boolean | string> = { updated_at: new Date().toISOString() };
+    const next: Record<string, unknown> = { updated_at: new Date().toISOString() };
     let hasAny = false;
     for (const k of allowed) {
       if (Object.prototype.hasOwnProperty.call(body, k)) {
         next[k] = !!body[k];
         hasAny = true;
       }
+    }
+    // Which "at a glance" boxes the person hides on their dashboard, per portal, with an optional separate phone set.
+    if (Object.prototype.hasOwnProperty.call(body, "dashboard_tiles")) {
+      const tiles = cleanDashboardTiles(body.dashboard_tiles);
+      if (tiles === undefined) return jsonPush({ error: "dashboard_tiles must be an object" }, 400);
+      next.dashboard_tiles = tiles;
+      hasAny = true;
     }
     await getOrCreatePushPrefs(userId);
     if (!hasAny) {
@@ -339,8 +371,11 @@ async function handleNotificationRoutes(
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  // mcp-* headers: browser-based MCP clients (and the MCP Inspector) send them on every request to /mcp.
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, mcp-protocol-version, mcp-session-id, last-event-id",
   "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
+  // MCP clients read WWW-Authenticate on a 401 to find the OAuth server.
+  "Access-Control-Expose-Headers": "WWW-Authenticate, Mcp-Session-Id",
 };
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -2136,7 +2171,7 @@ async function handleAuthMe(req: Request) {
   // Onboarding routing info (additive — existing fields are unchanged).
   let org: any = null;
   if (data.org_id) {
-    const { data: o } = await supabase.from("organizations").select("id, name, org_uid").eq("id", data.org_id).maybeSingle();
+    const { data: o } = await supabase.from("organizations").select("id, name, org_uid, kind, hierarchy").eq("id", data.org_id).maybeSingle();
     org = o ?? null;
   }
   let joinRequest: any = null;
@@ -2157,11 +2192,62 @@ async function handleAuthMe(req: Request) {
   return json({ ...data, org, join_request: joinRequest, status, needs_onboarding: status === "needs_onboarding" });
 }
 
+// Profile photo: the browser sends a small square image as a data URL (it resizes it first); we store it in the public
+// "avatars" bucket and keep its URL on the profile. DELETE removes it.
+const AVATAR_BUCKET = "avatars";
+const AVATAR_MAX_BYTES = 2 * 1024 * 1024;
+
+async function removeOldAvatars(userId: string, keep?: string) {
+  const { data: found } = await supabase.storage.from(AVATAR_BUCKET).list(userId, { limit: 100 });
+  const stale = (found || []).map((f: any) => `${userId}/${f.name}`).filter((p: string) => p !== keep);
+  if (stale.length) await supabase.storage.from(AVATAR_BUCKET).remove(stale);
+}
+
+async function handleAuthAvatar(req: Request) {
+  const auth = await requireAuth(req);
+  if ("error" in auth) return auth.error;
+  const { user } = auth;
+
+  if (req.method === "DELETE") {
+    await removeOldAvatars(user.id);
+    const { error } = await supabase.from("profiles").update({ avatar_url: null }).eq("id", user.id);
+    if (error) return json({ error: error.message }, 500);
+    return json({ message: "Photo removed", avatar_url: null });
+  }
+
+  const body = await parseBody(req) as Record<string, unknown>;
+  const image = typeof body.image === "string" ? body.image : "";
+  const m = image.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) return json({ error: "Send the photo as a JPEG, PNG or WebP image." }, 400);
+  const type = m[1];
+  let bytes: Uint8Array;
+  try {
+    const bin = atob(m[2]);
+    bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  } catch {
+    return json({ error: "That image could not be read." }, 400);
+  }
+  if (bytes.length > AVATAR_MAX_BYTES) return json({ error: "The photo must be 2 MB or smaller." }, 400);
+
+  const ext = type === "image/png" ? "png" : type === "image/webp" ? "webp" : "jpg";
+  const objectPath = `${user.id}/${Date.now()}.${ext}`;
+  const { error: upErr } = await supabase.storage.from(AVATAR_BUCKET).upload(objectPath, bytes, { contentType: type, upsert: true });
+  if (upErr) return json({ error: upErr.message }, 500);
+  const { data: pub } = supabase.storage.from(AVATAR_BUCKET).getPublicUrl(objectPath);
+  // getPublicUrl builds it on the internal storage address (http://supabase-kong:8000); browsers need the public one.
+  const avatarUrl = publicStorageUrl(pub.publicUrl, req);
+  const { error } = await supabase.from("profiles").update({ avatar_url: avatarUrl }).eq("id", user.id);
+  if (error) return json({ error: error.message }, 500);
+  await removeOldAvatars(user.id, objectPath);
+  return json({ message: "Photo updated", avatar_url: avatarUrl });
+}
+
 async function handleAuthProfiles(req: Request) {
   const auth = await requireAuth(req);
   if ("error" in auth) return auth.error;
   const { user } = auth;
-  let pq = supabase.from("profiles").select("id, email, full_name, role").order("full_name");
+  let pq = supabase.from("profiles").select("id, email, full_name, role, avatar_url, stick_figure").order("full_name");
   if (user.org_id) pq = pq.eq("org_id", user.org_id);
   else pq = pq.eq("id", user.id);
   const { data, error } = await pq;
@@ -2547,6 +2633,7 @@ async function aiDispatch(userId: string, method: string, path: string, body: an
   else if (path.startsWith("/meetings")) resp = await handleMeetings(sub, path);
   else if (path.startsWith("/projects")) resp = await handleProjects(sub, path);
   else if (path.startsWith("/admin")) resp = await handleAdmin(sub, path);
+  else if (method === "GET" && path === "/auth/profiles") resp = await handleAuthProfiles(sub);
   if (!resp) return { ok: false, status: 404, data: { error: "Unsupported operation" } };
   let data: any = null; try { data = await resp.json(); } catch { /* */ }
   return { ok: resp.ok, status: resp.status, data };
@@ -3297,7 +3384,8 @@ async function handleOtpVerify(req: Request) {
 async function handleOrgLookup(req: Request) {
   const code = (new URL(req.url).searchParams.get("code") || "").replace(/\D+/g, "");
   if (code.length !== 6) return json({ error: "Enter the 6-digit organization code." }, 400);
-  const { data: org } = await supabase.from("organizations").select("id, name").eq("org_uid", code).maybeSingle();
+  // Personal workspaces have a code too, but nobody can join them.
+  const { data: org } = await supabase.from("organizations").select("id, name").eq("org_uid", code).eq("kind", "team").maybeSingle();
   if (!org) return json({ error: "No organization found with that code." }, 404);
   return json({ id: org.id, name: org.name });
 }
@@ -3320,11 +3408,30 @@ async function handleOnboarding(req: Request) {
 
   const mode = String(body.mode ?? "").toLowerCase();
 
+  // Personal use: a one-person workspace of their own. They own it (admin), and the app opens the personal portal for it.
+  if (mode === "personal") {
+    const firstName = String(me.full_name || "").trim().split(/\s+/)[0];
+    const name = firstName ? `${firstName}'s space` : "My space";
+    const { data: org, error: oErr } = await supabase.from("organizations")
+      .insert([{ name, kind: "personal" }]).select("id, name, org_uid, kind, hierarchy").single();
+    if (oErr || !org) return json({ error: oErr?.message || "Could not create your personal space." }, 400);
+    const { error: pErr } = await supabase.from("profiles")
+      .update({ phone: e164, phone_verified: true, role: "admin", org_id: org.id }).eq("id", user.id);
+    if (pErr) {
+      await supabase.from("organizations").delete().eq("id", org.id);
+      return json({ error: pErr.message }, 400);
+    }
+    await supabase.from("phone_otps").delete().eq("phone", digits);
+    return json({ status: "active", role: "admin", org });
+  }
+
   if (mode === "create") {
     const orgName = String(body.orgName ?? "").trim();
     if (!orgName) return json({ error: "Organization name is required." }, 400);
+    const hierarchy = body.hierarchy == null ? "admin_manager_employee" : parseHierarchy(body.hierarchy);
+    if (!hierarchy) return json({ error: "Choose Admin → Manager → Employee, or Admin → Employee." }, 400);
     const { data: org, error: oErr } = await supabase.from("organizations")
-      .insert([{ name: orgName }]).select("id, name, org_uid").single();   // org_uid auto-generated
+      .insert([{ name: orgName, kind: "team", hierarchy }]).select("id, name, org_uid, kind, hierarchy").single();   // org_uid auto-generated
     if (oErr || !org) return json({ error: oErr?.message || "Could not create organization." }, 400);
     const { error: pErr } = await supabase.from("profiles")
       .update({ phone: e164, phone_verified: true, role: "admin", org_id: org.id }).eq("id", user.id);
@@ -3336,7 +3443,7 @@ async function handleOnboarding(req: Request) {
   if (mode === "join") {
     const code = String(body.orgCode ?? "").replace(/\D+/g, "");
     if (code.length !== 6) return json({ error: "Enter the 6-digit organization code." }, 400);
-    const { data: org } = await supabase.from("organizations").select("id, name").eq("org_uid", code).maybeSingle();
+    const { data: org } = await supabase.from("organizations").select("id, name").eq("org_uid", code).eq("kind", "team").maybeSingle();
     if (!org) return json({ error: "No organization found with that code." }, 404);
 
     // Stay org-less until an admin approves.
@@ -3363,7 +3470,98 @@ async function handleOnboarding(req: Request) {
     return json({ status: "pending_approval", org: { id: org.id, name: org.name } });
   }
 
-  return json({ error: "Choose to create a new organization or join an existing one." }, 400);
+  return json({ error: "Choose personal use, or create or join an organization." }, 400);
+}
+
+/** The workspace's kind and hierarchy. Older rows (before the columns existed) read as a three-level team. */
+async function orgSetup(orgId: string): Promise<{ kind: "team" | "personal"; hierarchy: "admin_manager_employee" | "admin_employee" }> {
+  const { data } = await supabase.from("organizations").select("kind, hierarchy").eq("id", orgId).maybeSingle();
+  return {
+    kind: data?.kind === "personal" ? "personal" : "team",
+    hierarchy: data?.hierarchy === "admin_employee" ? "admin_employee" : "admin_manager_employee",
+  };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Personal portal: habit tracker. Each person sees and changes only their own habits.
+//   GET    /habits?days=N          habits + what was logged in the last N days (default 35), as log: { "YYYY-MM-DD": value }
+//   POST   /habits                 add one { name, icon, category, catalog_key?, kind, goal?, unit?, color? }
+//   DELETE /habits/:id             remove one (and everything logged for it)
+//   PUT    /habits/:id/checkins/:day   log a day { value } (1 for yes/no, the amount, or a 1–5 mood; 0 clears it)
+//   DELETE /habits/:id/checkins/:day   clear a day
+// ─────────────────────────────────────────────────────────────────────────────
+const HABIT_COLUMNS = "id, name, icon, category, catalog_key, kind, unit, goal, color, position, created_at";
+
+async function handleHabits(req: Request, path: string) {
+  if (path !== "/habits" && !path.startsWith("/habits/")) return null;
+  const auth = await requireAuth(req);
+  if ("error" in auth) return auth.error;
+  const { user } = auth;
+
+  if (path === "/habits" && req.method === "GET") {
+    const asked = Number(new URL(req.url).searchParams.get("days") || 35);
+    const days = Math.min(HABIT_HISTORY_DAYS, Math.max(1, Number.isFinite(asked) ? Math.floor(asked) : 35));
+    const since = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+    const [{ data: habits, error }, { data: checkins, error: cErr }] = await Promise.all([
+      supabase.from("habits").select(HABIT_COLUMNS)
+        .eq("profile_id", user.id).order("position", { ascending: true }).order("created_at", { ascending: true }),
+      supabase.from("habit_checkins").select("habit_id, day, value").eq("profile_id", user.id).gte("day", since).limit(20_000),
+    ]);
+    if (error || cErr) return json({ error: (error || cErr)!.message }, 500);
+    const logs = new Map<string, Record<string, number>>();
+    for (const c of (checkins || []) as any[]) {
+      const log = logs.get(c.habit_id) || {};
+      log[c.day] = c.value ?? 1;
+      logs.set(c.habit_id, log);
+    }
+    return json({ habits: (habits || []).map((h: any) => ({ ...h, log: logs.get(h.id) || {} })), since });
+  }
+
+  if (path === "/habits" && req.method === "POST") {
+    const parsed = parseHabitInput(await parseBody(req));
+    if ("error" in parsed) return json({ error: parsed.error }, 400);
+    const { count } = await supabase.from("habits").select("id", { count: "exact", head: true }).eq("profile_id", user.id);
+    if ((count ?? 0) >= HABIT_LIMIT) return json({ error: `You can track up to ${HABIT_LIMIT} habits.` }, 400);
+    const { data, error } = await supabase.from("habits")
+      .insert({ ...parsed.fields, profile_id: user.id, position: count ?? 0 })
+      .select(HABIT_COLUMNS).single();
+    if (error) {
+      if ((error as any).code === "23505") return json({ error: "You are already tracking that habit." }, 409);
+      return json({ error: error.message }, 400);
+    }
+    return json({ ...data, log: {} }, 201);
+  }
+
+  const one = path.match(/^\/habits\/([0-9a-f-]{36})$/i);
+  if (one && req.method === "DELETE") {
+    const { data, error } = await supabase.from("habits").delete().eq("id", one[1]).eq("profile_id", user.id).select("id");
+    if (error) return json({ error: error.message }, 400);
+    if (!data?.length) return json({ error: "Habit not found." }, 404);
+    return json({ ok: true });
+  }
+
+  const tick = path.match(/^\/habits\/([0-9a-f-]{36})\/checkins\/([^/]+)$/i);
+  if (tick && (req.method === "PUT" || req.method === "DELETE")) {
+    const [, habitId, day] = tick;
+    const dayErr = checkinDayError(day);
+    if (dayErr) return json({ error: dayErr }, 400);
+    const { data: habit } = await supabase.from("habits").select("id, kind").eq("id", habitId).eq("profile_id", user.id).maybeSingle();
+    if (!habit) return json({ error: "Habit not found." }, 404);
+    let value = 0;
+    if (req.method === "PUT") {
+      const body = await parseBody(req) as any;
+      const parsed = parseCheckinValue(habit.kind as HabitKind, body?.value);
+      if ("error" in parsed) return json({ error: parsed.error }, 400);
+      value = parsed.value;
+    }
+    const { error } = value > 0
+      ? await supabase.from("habit_checkins").upsert({ habit_id: habitId, profile_id: user.id, day, value }, { onConflict: "habit_id,day" })
+      : await supabase.from("habit_checkins").delete().eq("habit_id", habitId).eq("profile_id", user.id).eq("day", day);
+    if (error) return json({ error: error.message }, 400);
+    return json({ ok: true, habit_id: habitId, day, value });
+  }
+
+  return json({ error: "Not found" }, 404);
 }
 
 async function assertTaskAccess(user: AppUser, taskId: string): Promise<Response | null> {
@@ -3572,6 +3770,7 @@ async function handleTasks(req: Request, path: string) {
     const { data: taskRows, error: taskError } = await taskQuery;
     if (taskError) return json({ error: taskError.message }, 400);
     let visibleTasks = taskRows || [];
+    let timerTeamIds: string[] = [];
     if (user.role === "admin") {
       try {
         const roles = await loadOrgRoleByIdForEdge(user.org_id);
@@ -3580,15 +3779,20 @@ async function handleTasks(req: Request, path: string) {
         return json({ error: (e as Error).message || "Could not verify timer access." }, 500);
       }
     } else {
-      visibleTasks = visibleTasks.filter((task) => employeeSeesShapedAssigneeRow(user.id, {
-        assignee_id: task.assignee_id,
-        assignee_ids: (task.task_assignees || []).map((row: { profile_id: string }) => row.profile_id),
-      }));
+      // A manager also sees the tasks of the people in the teams they run, so the Timer page can show their team's time.
+      const team = user.role === "manager" ? new Set(await managedMemberIds(user.id, user.org_id)) : new Set<string>();
+      visibleTasks = visibleTasks.filter((task) => {
+        const assignees = (task.task_assignees || []).map((row: { profile_id: string }) => row.profile_id);
+        if (employeeSeesShapedAssigneeRow(user.id, { assignee_id: task.assignee_id, assignee_ids: assignees })) return true;
+        return team.size > 0 && [task.assignee_id, ...assignees].some((id) => id && team.has(id));
+      });
+      timerTeamIds = [...team];
     }
     const visibleTaskIds = visibleTasks.map((task) => task.id);
     if (!visibleTaskIds.length) return json({ sessions: [], people: user.role === "admin" ? [] : [{ id: user.id, full_name: "You" }] });
     let timerQuery = supabase.from("task_timer_sessions").select("id, org_id, task_id, user_id, started_at, ended_at, adjusted_at, adjusted_by, original_ended_at, adjust_reason").eq("org_id", user.org_id).in("task_id", visibleTaskIds);
-    if (user.role !== "admin") timerQuery = timerQuery.eq("user_id", user.id);
+    // Employees see only their own sessions; a manager also sees their team members' sessions.
+    if (user.role !== "admin") timerQuery = timerQuery.in("user_id", [user.id, ...timerTeamIds]);
     const { data: sessionRows, error: sessionError } = await timerQuery.order("started_at", { ascending: false });
     if (sessionError) return json({ error: sessionError.message }, 400);
     const participantIds = [...new Set([...(sessionRows || []).map((session) => session.user_id), ...visibleTasks.flatMap((task) =>
@@ -5792,8 +5996,12 @@ async function handleDrive(req: Request, path: string) {
 }
 
 // ── Leave portal ──
-// Employees request leave; an admin of the same organisation approves or rejects it. Every route is org-scoped, an
-// employee only ever sees and changes their own requests, and only an admin can change a request's status.
+// Employees request leave. Who decides is the organisation's choice (organizations.leave_approval):
+//   admin               only an admin approves or rejects (the default)
+//   manager_then_admin  the employee's team manager reviews first, then an admin gives the final approval
+//   manager             the employee's team manager approves or rejects on their own
+// An admin can decide any request at any time. Every route is org-scoped and an employee only ever sees and changes
+// their own requests.
 const LEAVE_TYPES = ["sick", "exam", "emergency", "trip", "half day", "late coming"];
 // These two only make sense within a single day.
 const SINGLE_DAY_LEAVE_TYPES = ["half day", "late coming"];
@@ -5838,6 +6046,22 @@ async function leaveNames(ids: string[]): Promise<Map<string, string>> {
   for (const p of (data || []) as any[]) map.set(p.id, p.full_name || p.email || "Unknown");
   return map;
 }
+const LEAVE_APPROVAL_MODES = ["admin", "manager_then_admin", "manager"] as const;
+type LeaveApprovalMode = typeof LEAVE_APPROVAL_MODES[number];
+
+/** The organisation's leave approval setting. Falls back to "admin" (the old behaviour) if it can't be read. */
+async function leaveApprovalMode(orgId: string): Promise<LeaveApprovalMode> {
+  const { data, error } = await supabase.from("organizations").select("leave_approval").eq("id", orgId).maybeSingle();
+  const mode = !error && data ? String((data as any).leave_approval || "") : "";
+  return (LEAVE_APPROVAL_MODES as readonly string[]).includes(mode) ? mode as LeaveApprovalMode : "admin";
+}
+
+/** Where a new request from this user waits first: their team manager when the setting allows it, otherwise an admin. */
+async function leaveFirstStage(user: AppUser, mode: LeaveApprovalMode): Promise<"manager" | "admin"> {
+  if (mode === "admin" || user.role !== "employee") return "admin";
+  return (await managerIdsOf(user.id, user.org_id)).length ? "manager" : "admin";
+}
+
 function leaveShape(r: any, names: Map<string, string>) {
   return {
     id: r.id, user_id: r.user_id, employee_name: names.get(r.user_id) || "Unknown",
@@ -5846,6 +6070,11 @@ function leaveShape(r: any, names: Map<string, string>) {
     reason: r.reason, status: r.status,
     reviewed_by_name: r.reviewed_by ? (names.get(r.reviewed_by) || null) : null,
     reviewed_at: r.reviewed_at, review_note: r.review_note, created_at: r.created_at,
+    // Two-step review: where a pending request is waiting, and what the manager decided.
+    review_stage: r.status === "pending" ? (r.review_stage === "manager" ? "manager" : "admin") : null,
+    manager_reviewed_by_name: r.manager_reviewed_by ? (names.get(r.manager_reviewed_by) || null) : null,
+    manager_reviewed_at: r.manager_reviewed_at ?? null,
+    manager_note: r.manager_note ?? null,
   };
 }
 
@@ -5857,17 +6086,39 @@ async function handleLeaves(req: Request, path: string) {
   if (!user.org_id) return json({ error: "Your profile has no organization." }, 400);
   const isAdmin = user.role === "admin";
 
+  // GET/PATCH /leaves/settings — who approves leave in this organisation. Everyone can read it; only an admin changes it.
+  if (path === "/leaves/settings") {
+    if (req.method === "GET") return json({ leave_approval: await leaveApprovalMode(user.org_id) });
+    if (req.method === "PATCH") {
+      if (!isAdmin) return json({ error: "Only an admin can change who approves leave." }, 403);
+      const body: any = await parseBody(req);
+      const mode = String(body?.leave_approval ?? "");
+      if (!(LEAVE_APPROVAL_MODES as readonly string[]).includes(mode)) {
+        return json({ error: "Choose admin, manager_then_admin or manager." }, 400);
+      }
+      const { error } = await supabase.from("organizations").update({ leave_approval: mode }).eq("id", user.org_id);
+      if (error) return json({ error: error.message }, 400);
+      // Back to admin-only: anything still waiting on a manager moves to the admin queue.
+      if (mode === "admin") {
+        await supabase.from("leave_requests").update({ review_stage: null, updated_at: new Date().toISOString() })
+          .eq("org_id", user.org_id).eq("status", "pending").eq("review_stage", "manager");
+      }
+      return json({ leave_approval: mode });
+    }
+    return json({ error: "Not found" }, 404);
+  }
+
   if (path === "/leaves" && req.method === "GET") {
     let q = supabase.from("leave_requests").select("*").eq("org_id", user.org_id)
       .order("start_date", { ascending: false }).order("created_at", { ascending: false }).limit(500);
     if (user.role === "manager") {
-      // A manager sees their own leave plus the leave of the people in their teams (read-only: only an admin decides).
+      // A manager sees their own leave plus the leave of the people in their teams; the org setting says whether they decide.
       q = q.in("user_id", [user.id, ...(await managedMemberIds(user.id, user.org_id))]);
     } else if (!isAdmin) q = q.eq("user_id", user.id);
     const { data, error } = await q;
     if (error) return json({ error: error.message }, 400);
     const rows = (data || []) as any[];
-    const names = await leaveNames(rows.flatMap((r) => [r.user_id, r.reviewed_by]));
+    const names = await leaveNames(rows.flatMap((r) => [r.user_id, r.reviewed_by, r.manager_reviewed_by]));
     return json(rows.map((r) => leaveShape(r, names)));
   }
 
@@ -5878,8 +6129,11 @@ async function handleLeaves(req: Request, path: string) {
     const { data: clash } = await supabase.from("leave_requests").select("id").eq("user_id", user.id)
       .in("status", ["pending", "approved"]).lte("start_date", f.end_date).gte("end_date", f.start_date).limit(1);
     if (clash && clash.length) return json({ error: "You already have a pending or approved leave request on those dates." }, 409);
+    const stage = await leaveFirstStage(user, await leaveApprovalMode(user.org_id));
+    // review_stage is only written when it is "manager", so a database without the column still takes admin-only requests.
     const { data, error } = await supabase.from("leave_requests")
-      .insert([{ org_id: user.org_id, user_id: user.id, ...f, status: "pending" }]).select("*").single();
+      .insert([{ org_id: user.org_id, user_id: user.id, ...f, status: "pending", ...(stage === "manager" ? { review_stage: "manager" } : {}) }])
+      .select("*").single();
     if (error) return json({ error: error.message }, 400);
     return json(leaveShape(data, await leaveNames([user.id])), 201);
   }
@@ -5901,13 +6155,36 @@ async function handleLeaves(req: Request, path: string) {
     const body: any = await parseBody(req);
     const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
     if (body.status !== undefined) {
-      if (!isAdmin) return json({ error: "Only an admin can approve or reject leave." }, 403);
       const status = String(body.status).toLowerCase();
       if (!["pending", "approved", "rejected"].includes(status)) return json({ error: "Status must be pending, approved or rejected." }, 400);
-      update.status = status;
-      update.reviewed_by = status === "pending" ? null : user.id;
-      update.reviewed_at = status === "pending" ? null : new Date().toISOString();
-      update.review_note = String(body.review_note ?? "").trim().slice(0, 500) || null;
+      const note = String(body.review_note ?? "").trim().slice(0, 500) || null;
+      const now = new Date().toISOString();
+      const hasStage = Object.prototype.hasOwnProperty.call(row, "review_stage");
+      if (isAdmin) {
+        // The admin's word is final at any stage.
+        update.status = status;
+        update.reviewed_by = status === "pending" ? null : user.id;
+        update.reviewed_at = status === "pending" ? null : now;
+        update.review_note = note;
+        if (hasStage) {
+          update.review_stage = null;
+          if (status === "pending") { update.manager_reviewed_by = null; update.manager_reviewed_at = null; update.manager_note = null; }
+        }
+      } else {
+        // A manager decides only when the setting allows it, only for their own team, and only at the manager step.
+        const mode = await leaveApprovalMode(user.org_id);
+        if (user.role !== "manager" || mode === "admin") return json({ error: "Only an admin can approve or reject leave." }, 403);
+        if (isOwner) return json({ error: "An admin decides your own leave." }, 403);
+        if (row.status !== "pending" || row.review_stage !== "manager") return json({ error: "This request is not waiting for your review." }, 409);
+        if (!(await managedMemberIds(user.id, user.org_id)).includes(row.user_id)) return json({ error: "This person is not in one of your teams." }, 403);
+        if (status === "pending") return json({ error: "Approve or reject the request." }, 400);
+        Object.assign(update, { manager_reviewed_by: user.id, manager_reviewed_at: now, manager_note: note });
+        if (status === "approved" && mode === "manager_then_admin") {
+          update.review_stage = "admin"; // stays pending, now with an admin for the final approval
+        } else {
+          Object.assign(update, { status, reviewed_by: user.id, reviewed_at: now, review_note: note, review_stage: null });
+        }
+      }
     } else {
       if (!isOwner) return json({ error: "You can only edit your own requests." }, 403);
       if (row.status !== "pending") return json({ error: "Only pending requests can be edited." }, 409);
@@ -5922,7 +6199,7 @@ async function handleLeaves(req: Request, path: string) {
     }
     const { data, error } = await supabase.from("leave_requests").update(update).eq("id", row.id).select("*").single();
     if (error) return json({ error: error.message }, 400);
-    return json(leaveShape(data, await leaveNames([data.user_id, data.reviewed_by])));
+    return json(leaveShape(data, await leaveNames([data.user_id, data.reviewed_by, data.manager_reviewed_by])));
   }
 
   return json({ error: "Not found" }, 404);
@@ -6061,7 +6338,7 @@ async function managerTeamsShape(teams: any[]): Promise<any[]> {
   if (!teams.length) return [];
   const { data: links } = await supabase.from("team_members").select("team_id, user_id").in("team_id", teams.map((t) => t.id));
   const ids = [...new Set([...(links ?? []).map((l: any) => l.user_id), ...teams.map((t) => t.manager_id)])];
-  const { data: profs } = ids.length ? await supabase.from("profiles").select("id, full_name, email").in("id", ids) : { data: [] as any[] };
+  const { data: profs } = ids.length ? await supabase.from("profiles").select("id, full_name, email, avatar_url, stick_figure").in("id", ids) : { data: [] as any[] };
   const byId = new Map((profs ?? []).map((p: any) => [p.id, p]));
   return teams.map((t) => ({
     id: t.id, name: t.name, manager_id: t.manager_id,
@@ -6069,6 +6346,7 @@ async function managerTeamsShape(teams: any[]): Promise<any[]> {
     created_at: t.created_at,
     members: (links ?? []).filter((l: any) => l.team_id === t.id).map((l: any) => ({
       id: l.user_id, full_name: byId.get(l.user_id)?.full_name || "", email: byId.get(l.user_id)?.email || "",
+      avatar_url: byId.get(l.user_id)?.avatar_url ?? null, stick_figure: byId.get(l.user_id)?.stick_figure ?? null,
     })),
   }));
 }
@@ -6094,7 +6372,7 @@ async function handleManager(req: Request, path: string) {
 
   // People a manager can put on a team: the organisation's employees.
   if (req.method === "GET" && path === "/manager/people") {
-    const { data, error } = await supabase.from("profiles").select("id, full_name, email, phone")
+    const { data, error } = await supabase.from("profiles").select("id, full_name, email, phone, avatar_url, stick_figure")
       .eq("org_id", user.org_id).eq("role", "employee").order("full_name", { ascending: true });
     if (error) return json({ error: error.message }, 400);
     return json(data ?? []);
@@ -6292,6 +6570,11 @@ async function handleAdmin(req: Request, path: string) {
       return json({ error: "Your profile has no organization; cannot create users." }, 400);
     }
     const role = rawRole === "admin" ? "admin" : rawRole === "manager" ? "manager" : "employee";
+    const setup = await orgSetup(user.org_id);
+    if (setup.kind === "personal") return json({ error: "A personal space is just for you. Create an organization to add people." }, 400);
+    if (role === "manager" && setup.hierarchy === "admin_employee") {
+      return json({ error: "This workspace uses Admin → Employee, so it has no managers." }, 400);
+    }
 
     const { data: created, error } = await supabase.auth.admin.createUser({
       email,
@@ -6376,6 +6659,9 @@ async function handleAdmin(req: Request, path: string) {
     let wasManager = false;
     if (rawRole !== undefined) {
       if (rawRole !== "admin" && rawRole !== "manager" && rawRole !== "employee") return json({ error: "Role must be admin, manager or employee." }, 400);
+      if (rawRole === "manager" && (await orgSetup(user.org_id)).hierarchy === "admin_employee") {
+        return json({ error: "This workspace uses Admin → Employee, so it has no managers." }, 400);
+      }
       const { data: cur } = await supabase.from("profiles").select("role").eq("id", targetId).maybeSingle();
       if (cur && cur.role !== rawRole) {
         if (targetId === user.id) return json({ error: "You cannot change your own role." }, 400);
@@ -7105,6 +7391,337 @@ async function handleBusinessInquiry(req: Request) {
   return json({ ok: true }, 201);
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// MCP server + its OAuth 2.1 authorization server (protocol and tools live in mcp.ts).
+// An AI app registers itself (/oauth/register), sends the user to /oauth/authorize, which hands over to the web app's
+// consent page (/oauth/consent). The signed-in user clicks Allow (/oauth/approve), the app trades the code for tokens
+// (/oauth/token, PKCE), then calls /mcp with the access token. Tools run as that user through aiDispatch.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Public base URL of this API, which is also the OAuth issuer. Set MCP_PUBLIC_URL if the API sits behind another domain. */
+function mcpBaseUrl(req: Request): string {
+  const explicit = (Deno.env.get("MCP_PUBLIC_URL") || "").trim();
+  if (explicit) return explicit.replace(/\/+$/, "");
+  let origin = (Deno.env.get("PUBLIC_API_ORIGIN") || "").trim();
+  if (!origin) {
+    // Self-hosted: SUPABASE_URL is the internal gateway (http://kong:8000), so use the public host the request came in on.
+    // Real domains are always https (behind Cloudflare/Traefik the forwarded proto often says http).
+    const host = (req.headers.get("x-forwarded-host") || req.headers.get("host") || "").split(",")[0].trim();
+    if (host && !isInternalHost(host)) origin = `https://${host}`;
+  }
+  if (!origin) origin = (Deno.env.get("SUPABASE_PUBLIC_URL") || SUPABASE_URL).trim();
+  return `${origin.replace(/\/+$/, "")}/functions/v1/api`;
+}
+
+/** The web app, where the consent page lives. */
+function mcpAppUrl(): string {
+  const raw = (Deno.env.get("APP_URL") || (Deno.env.get("FRONTEND_URL") || "").split(",")[0] || "https://taskflow.unimisk.com").trim();
+  return raw.replace(/\/+$/, "");
+}
+
+const noStore = { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store", Pragma: "no-cache" };
+const oauthError = (error: string, description: string, status = 400) =>
+  new Response(JSON.stringify({ error, error_description: description }), { status, headers: noStore });
+
+function oauthHtmlError(message: string, status = 400): Response {
+  const body = `<!doctype html><meta charset="utf-8"><title>TaskFlow</title><body style="font-family:system-ui;max-width:32rem;margin:15vh auto;padding:0 1rem">` +
+    `<h1 style="font-size:1.25rem">This connection link does not work</h1><p>${escapeHtmlText(message)}</p>` +
+    `<p>Go back to the app you were connecting and try again.</p></body>`;
+  return new Response(body, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+}
+const escapeHtmlText = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/** Exact match, except that a loopback redirect may use any port (RFC 8252 §7.3: desktop apps pick a free port). */
+function redirectUriRegistered(uri: string, registered: string[]): boolean {
+  if (registered.includes(uri)) return true;
+  let u: URL;
+  try { u = new URL(uri); } catch { return false; }
+  if (u.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)) return false;
+  return registered.some((r) => {
+    try {
+      const x = new URL(r);
+      return x.protocol === u.protocol && x.hostname === u.hostname && x.pathname === u.pathname;
+    } catch { return false; }
+  });
+}
+
+async function readOAuthBody(req: Request): Promise<Record<string, string>> {
+  const ct = req.headers.get("content-type") || "";
+  if (ct.includes("application/json")) {
+    const j = await req.json().catch(() => ({}));
+    return Object.fromEntries(Object.entries(j || {}).map(([k, v]) => [k, String(v ?? "")]));
+  }
+  const text = await req.text().catch(() => "");
+  return Object.fromEntries(new URLSearchParams(text));
+}
+
+async function handleOAuthRegister(req: Request): Promise<Response> {
+  const body = await req.json().catch(() => null);
+  const v = validateRegistration(body);
+  if ("error" in v) return oauthError("invalid_client_metadata", v.error);
+  // Registration is open by design (MCP clients register themselves); cap it so nobody can fill the table.
+  const since = new Date(Date.now() - 3_600_000).toISOString();
+  const { count } = await supabase.from("mcp_oauth_clients").select("client_id", { count: "exact", head: true }).gte("created_at", since);
+  if ((count ?? 0) >= 500) return oauthError("temporarily_unavailable", "Too many registrations. Try again later.", 429);
+  const client_id = randomToken("tfc", 18);
+  const { error } = await supabase.from("mcp_oauth_clients").insert([{ client_id, client_name: v.client_name, redirect_uris: v.redirect_uris }]);
+  if (error) return oauthError("server_error", "Could not register the app.", 500);
+  return new Response(JSON.stringify({
+    client_id,
+    client_id_issued_at: Math.floor(Date.now() / 1000),
+    client_name: v.client_name,
+    redirect_uris: v.redirect_uris,
+    grant_types: ["authorization_code", "refresh_token"],
+    response_types: ["code"],
+    token_endpoint_auth_method: "none",
+    scope: MCP_SCOPE,
+  }), { status: 201, headers: noStore });
+}
+
+async function handleOAuthAuthorize(req: Request): Promise<Response> {
+  const p = new URL(req.url).searchParams;
+  const clientId = p.get("client_id") || "";
+  const redirectUri = p.get("redirect_uri") || "";
+  const { data: client } = clientId
+    ? await supabase.from("mcp_oauth_clients").select("client_id, redirect_uris").eq("client_id", clientId).maybeSingle()
+    : { data: null };
+  // Until the client and redirect URI are known to be genuine, errors are shown here and never redirected (RFC 6749 §4.1.2.1).
+  if (!client) return oauthHtmlError("The app that sent you here is not registered with TaskFlow.");
+  if (!isAllowedRedirectUri(redirectUri) || !redirectUriRegistered(redirectUri, (client as any).redirect_uris || [])) {
+    return oauthHtmlError("The app asked to return to an address it did not register.");
+  }
+  const back = (params: Record<string, string>) => {
+    const u = new URL(redirectUri);
+    for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+    const state = p.get("state");
+    if (state) u.searchParams.set("state", state);
+    u.searchParams.set("iss", mcpBaseUrl(req));
+    return Response.redirect(u.toString(), 302);
+  };
+  if (p.get("response_type") !== "code") return back({ error: "unsupported_response_type", error_description: "Only response_type=code is supported." });
+  const challenge = p.get("code_challenge") || "";
+  if (p.get("code_challenge_method") !== "S256" || !/^[A-Za-z0-9\-_]{43,128}$/.test(challenge)) {
+    return back({ error: "invalid_request", error_description: "PKCE with code_challenge_method=S256 is required." });
+  }
+  // Housekeeping: old sign-in attempts are useless after they expire.
+  await supabase.from("mcp_oauth_grants").delete().lt("expires_at", new Date(Date.now() - 86_400_000).toISOString());
+  const { data: grant, error } = await supabase.from("mcp_oauth_grants").insert([{
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    code_challenge: challenge,
+    state: (p.get("state") || "").slice(0, 1000) || null,
+    expires_at: new Date(Date.now() + GRANT_TTL_S * 1000).toISOString(),
+  }]).select("id").single();
+  if (error || !grant) return back({ error: "server_error", error_description: "Could not start sign-in." });
+  return Response.redirect(`${mcpAppUrl()}/oauth/consent?request=${encodeURIComponent((grant as any).id)}`, 302);
+}
+
+async function loadPendingGrant(id: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const { data } = await supabase.from("mcp_oauth_grants")
+    .select("id, client_id, redirect_uri, state, user_id, used_at, expires_at")
+    .eq("id", id).maybeSingle();
+  if (!data || (data as any).used_at || (data as any).user_id || Date.parse((data as any).expires_at) < Date.now()) return null;
+  const names = await mcpClientNames([(data as any).client_id]);
+  return { ...(data as any), client_name: names.get((data as any).client_id) || "AI app" };
+}
+
+// Separate lookup instead of a PostgREST embed (embeds fail on some self-hosted setups; see ROW_IN_CHUNK).
+async function mcpClientNames(ids: string[]): Promise<Map<string, string>> {
+  const unique = [...new Set(ids.filter(Boolean))];
+  if (!unique.length) return new Map();
+  const { data } = await supabase.from("mcp_oauth_clients").select("client_id, client_name").in("client_id", unique);
+  return new Map((data ?? []).map((r: any) => [r.client_id, r.client_name]));
+}
+
+/** Consent page: what is asking for access. */
+async function handleOAuthRequestInfo(req: Request, id: string): Promise<Response> {
+  const auth = await requireAuth(req);
+  if ("error" in auth) return auth.error;
+  const g = await loadPendingGrant(id);
+  if (!g) return json({ error: "This connection request has expired. Start again from the app you were connecting." }, 404);
+  const { data: me } = await supabase.from("profiles").select("full_name, email").eq("id", auth.user.id).maybeSingle();
+  return json({
+    client_name: g.client_name,
+    redirect_host: new URL(g.redirect_uri).host,
+    user: { name: (me as any)?.full_name ?? null, email: (me as any)?.email ?? auth.user.email ?? null, role: auth.user.role },
+  });
+}
+
+async function handleOAuthApprove(req: Request): Promise<Response> {
+  const auth = await requireAuth(req);
+  if ("error" in auth) return auth.error;
+  const body = await parseBody(req) as Record<string, unknown>;
+  const g = await loadPendingGrant(String(body.request_id || ""));
+  if (!g) return json({ error: "This connection request has expired. Start again from the app you were connecting." }, 404);
+  const u = new URL(g.redirect_uri);
+  if (g.state) u.searchParams.set("state", g.state);
+  u.searchParams.set("iss", mcpBaseUrl(req));
+  if (body.decision !== "allow") {
+    await supabase.from("mcp_oauth_grants").update({ used_at: new Date().toISOString() }).eq("id", g.id);
+    u.searchParams.set("error", "access_denied");
+    return json({ redirect_to: u.toString() });
+  }
+  if (!auth.user.org_id) return json({ error: "Join or create a workspace before connecting an AI app." }, 400);
+  const code = randomToken("tfa", 32);
+  // Conditional update, so two clicks (or two tabs) cannot approve the same request twice.
+  const { data: done } = await supabase.from("mcp_oauth_grants")
+    .update({ user_id: auth.user.id, code_hash: await sha256Hex(code), expires_at: new Date(Date.now() + GRANT_TTL_S * 1000).toISOString() })
+    .eq("id", g.id).is("user_id", null).is("used_at", null).select("id");
+  if (!done?.length) return json({ error: "This connection request was already used." }, 409);
+  u.searchParams.set("code", code);
+  return json({ redirect_to: u.toString() });
+}
+
+async function issueMcpTokens(clientId: string, userId: string, rowId?: string, oldRefreshHash?: string): Promise<Response> {
+  const access = randomToken("tfm", 32);
+  const refresh = randomToken("tfr", 32);
+  const fields = {
+    access_hash: await sha256Hex(access),
+    refresh_hash: await sha256Hex(refresh),
+    access_expires_at: new Date(Date.now() + ACCESS_TOKEN_TTL_S * 1000).toISOString(),
+    refresh_expires_at: new Date(Date.now() + REFRESH_TOKEN_TTL_S * 1000).toISOString(),
+  };
+  if (rowId && oldRefreshHash) {
+    // Rotate in place; matching on the old hash makes a replayed refresh token lose the race instead of minting a second pair.
+    const { data } = await supabase.from("mcp_oauth_tokens").update(fields).eq("id", rowId).eq("refresh_hash", oldRefreshHash).is("revoked_at", null).select("id");
+    if (!data?.length) return oauthError("invalid_grant", "The refresh token is no longer valid.");
+  } else {
+    const { error } = await supabase.from("mcp_oauth_tokens").insert([{ ...fields, client_id: clientId, user_id: userId }]);
+    if (error) return oauthError("server_error", "Could not issue tokens.", 500);
+  }
+  return new Response(JSON.stringify({
+    access_token: access, token_type: "Bearer", expires_in: ACCESS_TOKEN_TTL_S, refresh_token: refresh, scope: MCP_SCOPE,
+  }), { status: 200, headers: noStore });
+}
+
+async function handleOAuthToken(req: Request): Promise<Response> {
+  const b = await readOAuthBody(req);
+  if (b.grant_type === "authorization_code") {
+    if (!b.code || !b.client_id || !b.code_verifier) return oauthError("invalid_request", "code, client_id and code_verifier are required.");
+    const { data: g } = await supabase.from("mcp_oauth_grants")
+      .select("id, client_id, redirect_uri, code_challenge, user_id, used_at, expires_at")
+      .eq("code_hash", await sha256Hex(b.code)).maybeSingle();
+    const grant = g as any;
+    if (!grant || grant.used_at || !grant.user_id || Date.parse(grant.expires_at) < Date.now()) return oauthError("invalid_grant", "The code is invalid or expired.");
+    if (grant.client_id !== b.client_id) return oauthError("invalid_grant", "The code was issued to another app.");
+    if (b.redirect_uri && b.redirect_uri !== grant.redirect_uri) return oauthError("invalid_grant", "redirect_uri does not match.");
+    if (!(await pkceMatches(b.code_verifier, grant.code_challenge))) return oauthError("invalid_grant", "PKCE verification failed.");
+    const { data: claimed } = await supabase.from("mcp_oauth_grants").update({ used_at: new Date().toISOString() }).eq("id", grant.id).is("used_at", null).select("id");
+    if (!claimed?.length) return oauthError("invalid_grant", "The code was already used.");
+    return await issueMcpTokens(grant.client_id, grant.user_id);
+  }
+  if (b.grant_type === "refresh_token") {
+    if (!b.refresh_token || !b.client_id) return oauthError("invalid_request", "refresh_token and client_id are required.");
+    const hash = await sha256Hex(b.refresh_token);
+    const { data: t } = await supabase.from("mcp_oauth_tokens")
+      .select("id, client_id, user_id, refresh_expires_at, revoked_at").eq("refresh_hash", hash).maybeSingle();
+    const tok = t as any;
+    if (!tok || tok.revoked_at || Date.parse(tok.refresh_expires_at) < Date.now() || tok.client_id !== b.client_id) {
+      return oauthError("invalid_grant", "The refresh token is invalid or expired.");
+    }
+    return await issueMcpTokens(tok.client_id, tok.user_id, tok.id, hash);
+  }
+  return oauthError("unsupported_grant_type", "Use authorization_code or refresh_token.");
+}
+
+async function handleOAuthRevoke(req: Request): Promise<Response> {
+  const b = await readOAuthBody(req);
+  if (b.token) {
+    const hash = await sha256Hex(b.token);
+    const now = new Date().toISOString();
+    await supabase.from("mcp_oauth_tokens").update({ revoked_at: now }).eq("access_hash", hash).is("revoked_at", null);
+    await supabase.from("mcp_oauth_tokens").update({ revoked_at: now }).eq("refresh_hash", hash).is("revoked_at", null);
+  }
+  return new Response(null, { status: 200, headers: corsHeaders }); // RFC 7009: always 200, even for unknown tokens
+}
+
+/** Profile page: the AI apps this user has connected, and disconnecting one. */
+async function handleOAuthConnections(req: Request, path: string): Promise<Response | null> {
+  const auth = await requireAuth(req);
+  if ("error" in auth) return auth.error;
+  if (req.method === "GET" && path === "/oauth/connections") {
+    const { data, error } = await supabase.from("mcp_oauth_tokens")
+      .select("id, client_id, created_at, last_used_at")
+      .eq("user_id", auth.user.id).is("revoked_at", null).gt("refresh_expires_at", new Date().toISOString())
+      .order("created_at", { ascending: false });
+    if (error) return json({ error: error.message }, 500);
+    const names = await mcpClientNames((data ?? []).map((r: any) => r.client_id));
+    return json((data ?? []).map((r: any) => ({
+      id: r.id, app: names.get(r.client_id) || "AI app", connected_at: r.created_at, last_used_at: r.last_used_at,
+    })));
+  }
+  const m = path.match(/^\/oauth\/connections\/([0-9a-f-]{36})$/i);
+  if (req.method === "DELETE" && m) {
+    await supabase.from("mcp_oauth_tokens").update({ revoked_at: new Date().toISOString() }).eq("id", m[1]).eq("user_id", auth.user.id);
+    return json({ ok: true });
+  }
+  return null;
+}
+
+async function mcpUserFromToken(req: Request): Promise<McpUser | null> {
+  const h = req.headers.get("authorization") || "";
+  const token = h.startsWith("Bearer ") ? h.slice(7).trim() : "";
+  if (!token.startsWith("tfm_")) return null;
+  const { data: t } = await supabase.from("mcp_oauth_tokens")
+    .select("id, user_id, access_expires_at, revoked_at, last_used_at").eq("access_hash", await sha256Hex(token)).maybeSingle();
+  const tok = t as any;
+  if (!tok || tok.revoked_at || Date.parse(tok.access_expires_at) < Date.now()) return null;
+  const { data: p } = await supabase.from("profiles").select("email, full_name, role, org_id").eq("id", tok.user_id).maybeSingle();
+  if (!p) return null;
+  if (!tok.last_used_at || Date.now() - Date.parse(tok.last_used_at) > 300_000) {
+    void supabase.from("mcp_oauth_tokens").update({ last_used_at: new Date().toISOString() }).eq("id", tok.id).then(() => {}, () => {});
+  }
+  const pr = p as any;
+  return { id: tok.user_id, email: pr.email, full_name: pr.full_name, role: pr.role, org_id: pr.org_id };
+}
+
+async function handleMcp(req: Request): Promise<Response> {
+  const base = mcpBaseUrl(req);
+  if (req.method !== "POST") {
+    // Stateless server: no server-to-client stream (GET) and no sessions to end (DELETE).
+    return new Response(null, { status: 405, headers: { ...corsHeaders, Allow: "POST, OPTIONS" } });
+  }
+  const user = await mcpUserFromToken(req);
+  if (!user) {
+    const hasToken = !!req.headers.get("authorization");
+    return new Response(JSON.stringify({ error: "Sign in to TaskFlow to use this server." }), {
+      status: 401,
+      headers: { ...corsHeaders, "Content-Type": "application/json", "WWW-Authenticate": wwwAuthenticate(base, hasToken ? "invalid_token" : undefined) },
+    });
+  }
+  let payload: any;
+  try { payload = await req.json(); } catch {
+    return json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
+  }
+  const ctx = { user, appUrl: mcpAppUrl(), call: (method: string, path: string, body?: unknown) => aiDispatch(user.id, method, path, body) };
+  const messages = Array.isArray(payload) ? payload.slice(0, 20) : [payload];
+  const replies = (await Promise.all(messages.map((m) => handleRpc(m, ctx)))).filter(Boolean);
+  if (!replies.length) return new Response(null, { status: 202, headers: corsHeaders });
+  return json(Array.isArray(payload) ? replies : replies[0]);
+}
+
+/** Every MCP/OAuth route, or null. Runs before the routers that require an app login for whole path prefixes. */
+async function handleMcpRoutes(req: Request, path: string): Promise<Response | null> {
+  const base = mcpBaseUrl(req);
+  if (req.method === "GET" && (path === "/.well-known/oauth-protected-resource" || path === "/.well-known/oauth-protected-resource/mcp")) {
+    return json(protectedResourceMetadata(base));
+  }
+  if (req.method === "GET" && (path.startsWith("/.well-known/oauth-authorization-server") || path.startsWith("/.well-known/openid-configuration"))) {
+    return json(authServerMetadata(base));
+  }
+  if (path === "/mcp") return await handleMcp(req);
+  if (req.method === "POST" && path === "/oauth/register") return await handleOAuthRegister(req);
+  if (req.method === "GET" && path === "/oauth/authorize") return await handleOAuthAuthorize(req);
+  if (req.method === "POST" && path === "/oauth/token") return await handleOAuthToken(req);
+  if (req.method === "POST" && path === "/oauth/revoke") return await handleOAuthRevoke(req);
+  if (req.method === "POST" && path === "/oauth/approve") return await handleOAuthApprove(req);
+  const info = path.match(/^\/oauth\/request\/([^/]+)$/);
+  if (req.method === "GET" && info) return await handleOAuthRequestInfo(req, info[1]);
+  if (path.startsWith("/oauth/connections")) return await handleOAuthConnections(req, path);
+  return null;
+}
+
 Deno.serve(async (req): Promise<Response> => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
@@ -7112,6 +7729,10 @@ Deno.serve(async (req): Promise<Response> => {
     const path = stripApiPrefix(new URL(req.url).pathname);
 
     if (req.method === "GET" && path === "/") return json({ ok: true, service: "edge-api" });
+
+    // MCP server for AI apps, and the OAuth routes that connect them (public; they authenticate themselves)
+    const mcpResp = await handleMcpRoutes(req, path);
+    if (mcpResp) return mcpResp;
 
     // Inbound WhatsApp bot webhook (public; validated by shared secret header)
     if (req.method === "POST" && path === "/whatsapp/webhook") return await handleWhatsAppWebhook(req);
@@ -7127,6 +7748,7 @@ Deno.serve(async (req): Promise<Response> => {
     if (req.method === "POST" && path === "/auth/login") return await handleAuthLogin(req);
     if (req.method === "GET" && path === "/auth/me") return await handleAuthMe(req);
     if (req.method === "PATCH" && path === "/auth/me") return await handleAuthMe(req);
+    if ((req.method === "POST" || req.method === "DELETE") && path === "/auth/me/avatar") return await handleAuthAvatar(req);
     if (req.method === "GET" && path === "/auth/profiles") return await handleAuthProfiles(req);
 
     // Signup onboarding: WhatsApp OTP + create/join org (OTP at signup only, never at login)
@@ -7160,6 +7782,9 @@ Deno.serve(async (req): Promise<Response> => {
 
     const leavesResp = await handleLeaves(req, path);
     if (leavesResp) return leavesResp;
+
+    const habitsResp = await handleHabits(req, path);
+    if (habitsResp) return habitsResp;
 
     const projectsResp = await handleProjects(req, path);
     if (projectsResp) return projectsResp;

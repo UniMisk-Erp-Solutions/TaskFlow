@@ -11,9 +11,9 @@ const STATUS_MAP = {
 };
 
 const PRIORITY_MAP = {
-  high:   { label: 'High',   cls: 'badge-pink'   },
-  medium: { label: 'Medium', cls: 'badge-green'  },
-  low:    { label: 'Low',    cls: 'badge-blue'   },
+  high:   { label: 'High',   cls: 'badge-pink badge-priority-high'   },
+  medium: { label: 'Medium', cls: 'badge-green badge-priority-medium'  },
+  low:    { label: 'Low',    cls: 'badge-blue badge-priority-low'   },
 };
 
 export default function StatusBadge({ status }) {

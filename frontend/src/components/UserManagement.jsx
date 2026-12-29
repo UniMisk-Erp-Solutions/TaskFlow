@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, RefreshCw, Trash2, KeyRound, Pencil, ChevronDown } from 'lucide-react';
+import { Trash2, KeyRound, Pencil, ChevronDown } from 'lucide-react';
 import api from '../api';
 import { useAuth } from '../AuthContext';
 import SelectMenu from './SelectMenu';
@@ -9,8 +9,18 @@ const ROLE_OPTIONS = [
   { value: 'manager', label: 'Manager' },
   { value: 'admin', label: 'Admin' },
 ];
+
+/** Workspaces set up as Admin → Employee have no managers, so the role isn't offered (unless someone already has it). */
+export function isFlatHierarchy(profile) {
+  return profile?.org?.hierarchy === 'admin_employee';
+}
+function roleOptionsFor(profile, currentRole) {
+  if (!isFlatHierarchy(profile) || currentRole === 'manager') return ROLE_OPTIONS;
+  return ROLE_OPTIONS.filter((o) => o.value !== 'manager');
+}
 import { formatDate } from '../lib/dateFormat';
 import JoinRequests from './JoinRequests';
+import OrgRings from './OrgRings';
 import Pagination, { usePagination } from './Pagination';
 
 // Country dial codes for the mobile-number picker (India first / default).
@@ -82,7 +92,7 @@ function UsersTable({ users, onEdit, onDelete, onChangePassword, busyId }) {
   if (!users.length) {
     return (
       <div className="empty">
-        <div style={{ fontSize: 13, color: 'var(--tf-muted)' }}>No users yet. Click “Add User” to invite your first employee.</div>
+        <div style={{ fontSize: 13, color: 'var(--tf-muted)' }}>No users yet. Use “Add user” above to invite your first employee.</div>
       </div>
     );
   }
@@ -192,6 +202,7 @@ function AddUserModal({ open, onClose, onCreated }) {
   const [phoneNumber, setPhoneNumber] = useState('');
   const [password, setPassword] = useState('');
   const [inviteRole, setInviteRole] = useState('employee');
+  const { profile: me } = useAuth();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -288,7 +299,7 @@ function AddUserModal({ open, onClose, onCreated }) {
             </label>
             <PhoneInput code={phoneCode} setCode={setPhoneCode} number={phoneNumber} setNumber={setPhoneNumber} />
             <div style={{ fontSize: 11, color: 'var(--tf-muted)', marginTop: 6 }}>
-              For WhatsApp/SMS notifications. Optional — works for both employees and admins.
+              For WhatsApp/SMS alerts.
             </div>
           </div>
 
@@ -305,10 +316,7 @@ function AddUserModal({ open, onClose, onCreated }) {
 
           <div className="form-group">
             <label className="form-label">Role</label>
-            <SelectMenu value={inviteRole} onChange={setInviteRole} options={ROLE_OPTIONS} ariaLabel="Role" />
-            <div style={{ fontSize: 11, color: 'var(--tf-muted)', marginTop: 6 }}>
-              Admins you add can sign in at the same login URL and open the admin dashboard.
-            </div>
+            <SelectMenu value={inviteRole} onChange={setInviteRole} options={roleOptionsFor(me)} ariaLabel="Role" />
           </div>
 
           {error && <div className="form-error">{error}</div>}
@@ -389,7 +397,7 @@ function EditUserModal({ user, onClose, onDone }) {
           </button>
         </div>
         <div style={{ fontSize: 12, color: 'var(--tf-muted)', marginBottom: 12 }}>
-          {user.email} · <span style={{ textTransform: 'capitalize' }}>{user.role}</span>
+          {user.email}
         </div>
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div className="form-group">
@@ -404,7 +412,7 @@ function EditUserModal({ user, onClose, onDone }) {
           </div>
           <div className="form-group">
             <label className="form-label" htmlFor="edit-user-role">Role</label>
-            <SelectMenu id="edit-user-role" value={role} onChange={setRole} options={ROLE_OPTIONS} disabled={isSelf} ariaLabel="Role" />
+            <SelectMenu id="edit-user-role" value={role} onChange={setRole} options={roleOptionsFor(me, user?.role)} disabled={isSelf} ariaLabel="Role" />
             {isSelf && <div style={{ fontSize: 11, color: 'var(--tf-muted)', marginTop: 6 }}>You can’t change your own role.</div>}
           </div>
           <div className="form-group">
@@ -414,7 +422,7 @@ function EditUserModal({ user, onClose, onDone }) {
             </label>
             <PhoneInput code={phoneCode} setCode={setPhoneCode} number={phoneNumber} setNumber={setPhoneNumber} />
             <div style={{ fontSize: 11, color: 'var(--tf-muted)', marginTop: 6 }}>
-              Leave blank to remove the number. Works for both employees and admins.
+              Leave blank to remove it.
             </div>
           </div>
           {error && <div className="form-error">{error}</div>}
@@ -506,6 +514,57 @@ function ChangePasswordModal({ user, onClose, onDone }) {
   );
 }
 
+const ROLE_NAMES = { admin: 'Admin', manager: 'Manager', employee: 'Employee' };
+
+/** Asks before a drag on the org rings changes someone's role. */
+function ConfirmRoleModal({ move, onCancel, onDone }) {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { setError(''); setLoading(false); }, [move]);
+  if (!move) return null;
+  const { user, role } = move;
+  const name = user.full_name || user.email;
+  const from = user.role === 'admin' || user.role === 'manager' ? user.role : 'employee';
+
+  async function confirm() {
+    setLoading(true);
+    setError('');
+    try {
+      await api.patch(`/admin/users/${user.id}`, { role });
+      if (onDone) await onDone();
+      onCancel();
+    } catch (err) {
+      setError(err.response?.data?.error || err.message || 'Failed to change role');
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="overlay" role="presentation">
+      <div className="modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-role-title">
+        <h2 id="confirm-role-title" style={{ fontSize: 16, marginBottom: 10 }}>Change role?</h2>
+        <p style={{ fontSize: 13, lineHeight: 1.6, color: 'var(--tf-muted)', margin: '0 0 8px' }}>
+          Are you sure you want to make <strong style={{ color: 'var(--tf-text)' }}>{name}</strong> {role === 'admin' ? 'an' : 'a'}{' '}
+          <strong style={{ color: 'var(--tf-text)' }}>{ROLE_NAMES[role]}</strong> instead of {from === 'admin' ? 'an' : 'a'} {ROLE_NAMES[from]}?
+        </p>
+        {role === 'admin' && (
+          <p style={{ fontSize: 12, color: 'var(--tf-muted)', margin: '0 0 8px' }}>Admins get full access to the workspace, including users and settings.</p>
+        )}
+        {from === 'manager' && (
+          <p style={{ fontSize: 12, color: 'var(--tf-muted)', margin: '0 0 8px' }}>Their teams will be removed, and those members will report straight to the admin.</p>
+        )}
+        {error && <div className="form-error" style={{ marginTop: 8 }}>{error}</div>}
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onCancel} disabled={loading}>Cancel</button>
+          <button type="button" className="btn btn-primary btn-sm" onClick={confirm} disabled={loading} autoFocus>
+            {loading ? <span className="spinner" /> : `Yes, make ${ROLE_NAMES[role].toLowerCase()}`}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function UserManagement() {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -514,6 +573,9 @@ export default function UserManagement() {
   const [pwUser, setPwUser] = useState(null);
   const [editUser, setEditUser] = useState(null);
   const [busyId, setBusyId] = useState(null);
+  const [roleMove, setRoleMove] = useState(null); // { user, role } waiting for confirmation
+  const { profile } = useAuth();
+  const orgName = profile?.organization_name || profile?.org?.name || '';
 
   async function loadWithRetry(attempts = 6) {
     setLoading(true);
@@ -560,48 +622,11 @@ export default function UserManagement() {
 
   return (
     <>
+    {(!loading || users.length > 0) && !error && (
+      <OrgRings users={users} orgName={orgName} flat={isFlatHierarchy(profile)} onSelect={setEditUser} onAdd={() => setShowAdd(true)} onMove={(user, role) => setRoleMove({ user, role })} lockedId={profile?.id} />
+    )}
     <JoinRequests />
     <div style={{ border: '1px solid var(--tf-border)', borderRadius: 6, overflow: 'hidden', background: 'var(--tf-panel)' }}>
-      <div
-        style={{
-          padding: '13px 16px',
-          borderBottom: '1px solid var(--tf-border)',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: 10,
-          flexWrap: 'wrap',
-        }}
-      >
-        <div>
-          <span
-            style={{
-              fontSize: 12,
-              fontWeight: 600,
-              color: 'var(--tf-muted)',
-              letterSpacing: '0.3px',
-              textTransform: 'uppercase',
-            }}
-          >
-            Users
-          </span>
-          <div style={{ fontSize: 11, color: 'var(--tf-muted)', marginTop: 2 }}>
-            Manage employees in your workspace
-          </div>
-        </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button className="btn btn-ghost btn-sm btn-icon" onClick={() => loadWithRetry()} disabled={loading}>
-            <RefreshCw size={12} />
-          </button>
-          <button
-            className="btn btn-primary btn-sm"
-            type="button"
-            onClick={() => setShowAdd(true)}
-          >
-            <Plus size={13} /> Add User
-          </button>
-        </div>
-      </div>
 
       {error && (
         <div style={{ padding: '10px 16px', fontSize: 12, color: 'var(--status-danger)', borderBottom: '1px solid var(--tf-border)' }}>
@@ -628,6 +653,7 @@ export default function UserManagement() {
       <AddUserModal open={showAdd} onClose={() => setShowAdd(false)} onCreated={loadWithRetry} />
       <EditUserModal user={editUser} onClose={() => setEditUser(null)} onDone={loadWithRetry} />
       <ChangePasswordModal user={pwUser} onClose={() => setPwUser(null)} onDone={loadWithRetry} />
+      <ConfirmRoleModal move={roleMove} onCancel={() => setRoleMove(null)} onDone={loadWithRetry} />
     </div>
     </>
   );

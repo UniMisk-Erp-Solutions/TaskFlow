@@ -84,20 +84,18 @@ describe('Files toolbar "+" menu', () => {
 describe('Files access filter', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
-  it('narrows the list to public or private items from a dropdown under All / Mine / Shared', async () => {
+  it('narrows the list to public or private items with the icon buttons beside All / Mine / Shared', async () => {
     const file = (id, name, visibility) => ({ kind: 'file', id, name, visibility, is_owner: true, owner_name: 'Me', size_bytes: 10, content_type: 'text/plain', created_at: '2026-10-20T00:00:00Z' });
     api.get.mockImplementation(async () => ({ data: { breadcrumbs: [], folders: [], files: [file('1', 'open.txt', 'public'), file('2', 'secret.txt', 'private')] } }));
     render(<MemoryRouter><FileExplorer /></MemoryRouter>);
     expect(await screen.findByText('open.txt')).toBeInTheDocument();
     expect(screen.getByText('secret.txt')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Filter by access' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Private only' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Private only' }));
     expect(screen.queryByText('open.txt')).toBeNull();
     expect(screen.getByText('secret.txt')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Filter by access' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Public only' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Public only' }));
     expect(screen.getByText('open.txt')).toBeInTheDocument();
     expect(screen.queryByText('secret.txt')).toBeNull();
     api.get.mockImplementation(async () => ({ data: { breadcrumbs: [], folders: [], files: [] } }));

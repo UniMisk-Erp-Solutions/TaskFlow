@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, ExternalLink, Github, Loader2 } from 'lucide-react';
 import api from '../api';
+import IntegrationCard from './IntegrationCard';
 
 /**
  * Settings → Integrations card for GitHub.
@@ -50,10 +51,6 @@ function flashFromUrl() {
   }
 }
 
-const panel = {
-  border: '1px solid var(--tf-border)', borderRadius: 14, background: 'var(--tf-panel)',
-  padding: 20, display: 'flex', flexDirection: 'column', gap: 16,
-};
 const pill = {
   display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 10px', borderRadius: 999,
   fontSize: 12, fontWeight: 600, background: 'rgba(34,197,94,0.12)', color: 'var(--status-success, #16a34a)',
@@ -64,7 +61,7 @@ const infoBox = {
 };
 const code = { fontFamily: 'ui-monospace, monospace', fontSize: 11, background: 'var(--tf-bg, rgba(127,127,127,.12))', padding: '1px 5px', borderRadius: 4, wordBreak: 'break-all' };
 
-export default function GithubConnectCard() {
+export default function GithubConnectCard({ collapsible = false }) {
   const [status, setStatus] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
@@ -189,23 +186,18 @@ export default function GithubConnectCard() {
   const webhookReady = !!status?.configured?.webhook;
 
   return (
-    <div style={panel} data-testid="github-card">
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
-        <div style={{ width: 44, height: 44, borderRadius: 12, background: '#24292f', color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-          <Github size={22} />
-        </div>
-        <div style={{ flex: 1, minWidth: 200 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: 'var(--tf-text)' }}>GitHub</h3>
-            {conn && <span style={pill}><CheckCircle2 size={13} /> Connected</span>}
-          </div>
-          <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--tf-muted)', lineHeight: 1.55 }}>
-            {conn
-              ? <>Connected as <strong style={{ color: 'var(--tf-text)' }}>@{conn.github_login}</strong>. When you push code or open a pull request that references a task, TaskFlow links it and submits the task for admin approval — even when TaskFlow is closed.</>
-              : 'Connect your GitHub account so your pushes and pull requests can update your TaskFlow tasks automatically.'}
-          </p>
-        </div>
-      </div>
+    <IntegrationCard
+      collapsible={collapsible}
+      testId="github-card"
+      attention={!!flash || !!loadError}
+      icon={<Github size={22} />}
+      iconStyle={{ background: '#24292f', color: '#fff', border: 0 }}
+      title="GitHub"
+      badge={conn && <span style={pill}><CheckCircle2 size={13} /> Connected</span>}
+      description={conn
+        ? <>Connected as <strong style={{ color: 'var(--tf-text)' }}>@{conn.github_login}</strong>. Pushes and pull requests that mention a task send it for approval.</>
+        : 'Let your pushes and pull requests update your tasks.'}
+    >
 
       {flash && (
         <div role="status" style={{ ...infoBox, color: flash.ok ? 'var(--status-success, #16a34a)' : 'var(--status-danger)' }}>
@@ -245,9 +237,6 @@ export default function GithubConnectCard() {
               <button type="button" className="btn btn-ghost btn-sm" onClick={disconnect} disabled={!!busy} style={{ color: 'var(--status-danger)' }}>
                 {busy === 'disconnect' ? <span className="spinner" style={{ width: 14, height: 14 }} /> : null} Disconnect
               </button>
-              <span style={{ fontSize: 11, color: 'var(--tf-muted)' }}>
-                To fully revoke access, also remove TaskFlow under GitHub → Settings → Applications.
-              </span>
             </div>
           )}
 
@@ -257,7 +246,7 @@ export default function GithubConnectCard() {
             </div>
             {installs.length === 0 && (
               <div style={{ fontSize: 13, color: 'var(--tf-muted)' }}>
-                No repositories are authorized yet. Install the TaskFlow GitHub App on the GitHub account or organization that owns the repository and select the repositories it may watch. If you do not own the repository, the GitHub owner or an organization administrator has to approve the installation. Connecting your GitHub account alone does not give the app access to a repository.
+                No repositories yet. Install the GitHub App on the account that owns the repository.
               </div>
             )}
             {installs.map((i) => (
@@ -293,17 +282,15 @@ export default function GithubConnectCard() {
             )}
           </div>
 
+          {pollingReady && (
           <div style={{ borderTop: '1px solid var(--tf-border)', paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--tf-muted)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
               No app on the repository? Use your own token
             </div>
-            {!pollingReady ? (
-              <div style={infoBox}>Saving a token is not enabled on this server yet (it needs <code style={code}>GITHUB_TOKEN_ENC_KEY</code>).</div>
-            ) : tokenInfo ? (
+            {tokenInfo ? (
               <>
                 <div style={{ fontSize: 13, color: 'var(--tf-muted)', lineHeight: 1.55 }}>
                   Token saved for <strong style={{ color: 'var(--tf-text)' }}>@{tokenInfo.github_login}</strong> (ends in {tokenInfo.token_hint}).
-                  TaskFlow checks the repository named on each of your In Progress tasks every minute or so and submits the task when you commit to it.
                   {tokenInfo.last_checked_at ? ` Last checked ${new Date(tokenInfo.last_checked_at).toLocaleString()}.` : ' Not checked yet.'}
                 </div>
                 {tokenInfo.last_error && <div role="alert" style={{ ...infoBox, color: 'var(--status-danger)' }}>{tokenInfo.last_error}</div>}
@@ -319,9 +306,7 @@ export default function GithubConnectCard() {
             ) : (
               <form onSubmit={saveToken} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <div style={{ fontSize: 12, color: 'var(--tf-muted)', lineHeight: 1.6 }}>
-                  On GitHub: Settings → Developer settings → Personal access tokens → <strong>Fine-grained tokens</strong> → Generate. Choose the account or organization that owns the repository as
-                  <em> Resource owner</em>, select that repository, and give <strong>Contents: Read-only</strong>. (A classic token with the <code style={code}>repo</code> scope also works.)
-                  If the organization requires approval for tokens, an owner must approve it. The token is stored encrypted and only used to read commits.
+                  <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Create a fine-grained token <ExternalLink size={11} /></a> for the repository with <strong>Contents: Read-only</strong>. It’s stored encrypted.
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   <input
@@ -342,6 +327,7 @@ export default function GithubConnectCard() {
             )}
             {tokenMsg && <div role="status" style={{ ...infoBox, color: tokenMsg.ok ? 'var(--status-success, #16a34a)' : 'var(--status-danger)' }}>{tokenMsg.text}</div>}
           </div>
+          )}
 
           {isAdmin && (!webhookReady || !oauthReady || !appReady) && status.setup && (
             <div style={infoBox}>
@@ -354,6 +340,6 @@ export default function GithubConnectCard() {
           )}
         </>
       )}
-    </div>
+    </IntegrationCard>
   );
 }

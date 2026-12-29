@@ -1,12 +1,18 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Plus, Sparkles, Send, RefreshCw, Upload } from 'lucide-react';
+import { Plus, Send, RefreshCw, Upload } from 'lucide-react';
+import TaskFlowMark from './components/TaskFlowMark';
+import { useGlanceTiles } from './dashboardTiles';
 import CsvImportModal from './components/CsvImportModal';
 import { useAuth } from './AuthContext';
+import { useAppTheme } from './ThemeContext';
+import ThemeToggle from './components/ThemeToggle';
+import OverviewHighlights from './components/OverviewHighlights';
+import MiniStat from './components/MiniStat';
+import TaskViewSwitch, { TASK_VIEW_PAGES, navItemFor } from './components/TaskViewSwitch';
 import { useTasks } from './useTasks';
 import { useMeetings } from './useMeetings';
 import { useRealtime, useLiveRefresh } from './useRealtime';
-import AiFab from './components/AiFab';
 import Sidebar from './components/Sidebar';
 import TaskTable from './components/TaskTable';
 import TaskForm from './components/TaskForm';
@@ -15,7 +21,6 @@ import MeetingForm from './components/MeetingForm';
 import MeetingTable from './components/MeetingTable';
 import CalenderView from './components/CalenderView';
 import FilterBar from './components/FilterBar';
-import OverviewUnified from './components/OverviewUnified';
 import TaskDetailModal from './components/TaskDetailModal';
 import MeetingDetailModal from './components/MeetingDetailModal';
 import ProjectsPanel from './components/ProjectsPanel';
@@ -24,6 +29,8 @@ import KanbanBoard from './components/KanbanBoard';
 import TimerAnalytics from './components/TimerAnalytics';
 import { useProjects } from './useProjects';
 import { useTaskTimers } from './useTaskTimers';
+import { useStickyHeader } from './useStickyHeader';
+import { homeQuip } from './headerQuips';
 import api from './api';
 import { preloadGoogleScript } from './lib/googleCalendar';
 import { localYmd } from './lib/localDate';
@@ -37,6 +44,12 @@ const WhiteboardPage = lazy(() => import('./components/WhiteboardPage'));
 
 const FILTERS_DEFAULT = { search: '', status: '', priority: '', type: '', assignee_id: '' };
 
+// Header titles use the sidebar's words; the three task views are one page, "Tasks".
+const PAGE_TITLES = {
+  tasks: 'Tasks', kanban: 'Tasks', calender: 'Tasks', meetings: 'Meetings', timer: 'Timer', projects: 'Projects', users: 'Users',
+  chat: 'Chat', files: 'Files', whiteboard: 'Whiteboard', leave: 'Leave', notifications: 'Settings', profile: 'Profile',
+};
+
 function matchesAssigneeFilter(item, assigneeFilter) {
   if (!assigneeFilter) return true;
   const ids = item.assignee_ids?.length
@@ -47,28 +60,10 @@ function matchesAssigneeFilter(item, assigneeFilter) {
   return ids.includes(assigneeFilter);
 }
 
-function MiniStat({ label, value }) {
-  return (
-    <div className="tf-stat-mini">
-      <div
-        style={{
-          fontSize: 11,
-          color: 'var(--tf-muted)',
-          textTransform: 'uppercase',
-          letterSpacing: '0.06em',
-          fontWeight: 600,
-        }}
-      >
-        {label}
-      </div>
-      <div style={{ fontSize: 26, fontWeight: 600, color: 'var(--tf-text)', marginTop: 8, letterSpacing: '-0.02em' }}>{value ?? 0}</div>
-    </div>
-  );
-}
-
 export default function AdminDashboard() {
   useEffect(() => { preloadGoogleScript(); }, []);
   const { profile } = useAuth();
+  useAppTheme();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const { tasks, loading, refetch, createTask, updateStatus, moveTaskBoard, deleteTask, updateTask, submitTask, approveTask, requestTaskChanges, getTaskHistory } = useTasks();
@@ -88,6 +83,8 @@ export default function AdminDashboard() {
 
   const { projects, archivedProjects, refetch: refetchProjects, createProject, updateProject, archiveProject, restoreProject, getProgress, loading: projectsLoading } = useProjects();
   const taskTimers = useTaskTimers();
+  const subnavClass = useStickyHeader(); // the top bar stays pinned on wider screens; on phones it scrolls away with the page
+  const glanceTiles = useGlanceTiles('admin'); // the boxes this person chose in Settings, for this screen size
   const refreshTimers = taskTimers.refetch;
   const [refreshKey, setRefreshKey] = useState(0); // bumping it remounts the open tab so every tab reloads its own data
   const [refreshing, setRefreshing] = useState(false);
@@ -103,8 +100,10 @@ export default function AdminDashboard() {
   }
 
   const routeSegment = pathname.split('/').filter(Boolean).at(-1);
-  const page = routeSegment === 'calendar' ? 'calender' : routeSegment === 'reminders' ? 'email' : routeSegment;
-  const validPages = ['overview', 'tasks', 'meetings', 'kanban', 'timer', 'calender', 'projects', 'users', 'chat', 'files', 'whiteboard', 'leave', 'notifications', 'email', 'profile'];
+  const page = routeSegment === 'calendar' ? 'calender' : routeSegment === 'settings' ? 'notifications' : routeSegment;
+  // Overview is the home screen: on phones only it gets the glow, the big greeting and a friendly line (headerQuips.js).
+  const quip = page === 'overview' ? homeQuip() : '';
+  const validPages = ['overview', 'tasks', 'meetings', 'kanban', 'timer', 'calender', 'projects', 'users', 'chat', 'files', 'whiteboard', 'leave', 'notifications', 'profile'];
   const [showForm, setShowForm] = useState(false);
   const [showMeetingForm, setShowMeetingForm] = useState(false);
   const [taskFormKey, setTaskFormKey] = useState(0);
@@ -136,7 +135,7 @@ export default function AdminDashboard() {
   }, [page, navigate]);
 
   function navigateToPage(nextPage) {
-    const segment = nextPage === 'calender' ? 'calendar' : nextPage === 'email' ? 'reminders' : nextPage;
+    const segment = nextPage === 'calender' ? 'calendar' : nextPage === 'notifications' ? 'settings' : nextPage;
     navigate(`/admin/${segment}`);
   }
 
@@ -217,18 +216,9 @@ export default function AdminDashboard() {
     return true;
   });
 
-  // Overview-only view: hide completed items so the panel highlights what's
-  // still active. The dedicated Tasks page (page === 'tasks') keeps the full
-  // list including completed.
-  const overviewTasks = filtered.filter((t) => t.status !== 'completed');
-  const overviewMeetings = filteredMeetings.filter((m) => m.status !== 'completed');
-
   // Tasks and Meetings are separate tabs now, so each shows only its own list.
   const showTaskLists = page !== 'meetings';
   const showMeetingLists = page === 'meetings';
-
-  const today = localYmd();
-  const overdue = tasks.filter((t) => t.due_date && t.due_date < today && t.status !== 'completed');
 
   // Review queue — anything an admin must act on.
   const submittedTasks = tasks.filter((t) => t.status === 'submitted');
@@ -277,14 +267,21 @@ export default function AdminDashboard() {
     navigateToPage('tasks');
   }
 
+  // Overview tiles open the matching list, filtered to what the tile counts.
+  function openList(target, status = '') {
+    setFilters({ ...FILTERS_DEFAULT, status });
+    navigateToPage(target);
+  }
+
   return (
-    <div className="tf-app-shell" style={{ display: 'flex', minHeight: '100vh' }}>
-      <Sidebar active={page} onNav={navigateToPage} />
+    <div className={`tf-app-shell${page === 'overview' ? ' is-home' : ''}`} style={{ display: 'flex', minHeight: 'calc(100vh / var(--tf-zoom, 1))' }}>
+      <Sidebar active={navItemFor(page)} page={page} onNav={navigateToPage} onNewTask={() => launchTaskForm()} onOpenAI={() => setShowAI(true)} />
 
       <main style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-        <div className="tf-subnav">
+        <div className={`${subnavClass}${page === 'overview' ? ' is-home' : ''}`}>
           <div>
             <span
+              className="tf-subnav-title"
               style={{
                 fontFamily: 'var(--font-display)',
                 fontSize: 21,
@@ -293,48 +290,23 @@ export default function AdminDashboard() {
                 color: 'var(--tf-text)',
               }}
             >
-              {page === 'overview'
-                ? `Good ${hour()}, ${profile?.full_name?.split(' ')[0] || 'Admin'}`
-                : page === 'tasks'
-                  ? 'All Tasks'
-                  : page === 'meetings'
-                    ? 'All Meetings'
-                  : page === 'kanban'
-                    ? 'Kanban Board'
-                  : page === 'timer'
-                    ? 'Timer Analytics'
-                  : page === 'calender'
-                    ? 'Calender View'
-                    : page === 'projects'
-                      ? 'Projects'
-                      : page === 'users'
-                        ? 'User Management'
-                        : page === 'chat'
-                          ? 'Chat'
-                        : page === 'files'
-                          ? 'Files'
-                        : page === 'whiteboard'
-                          ? 'Whiteboard'
-                        : page === 'leave'
-                          ? 'Leave Portal'
-                        : page === 'notifications'
-                          ? 'Notifications'
-                            : page === 'profile'
-                              ? 'Profile'
-                          : 'Reminders'}
+              {page === 'overview' ? <>Good {hour()}, <span className="tf-subnav-name">{profile?.full_name?.split(' ')[0] || 'Admin'}</span></> : PAGE_TITLES[page]}
             </span>
             {page === 'overview' && (
-              <span style={{ fontSize: 15, color: 'var(--tf-muted)', marginLeft: 12, fontWeight: 400 }}>
+              <span className="tf-subnav-date" style={{ fontSize: 15, color: 'var(--tf-muted)', marginLeft: 12, fontWeight: 400 }}>
                 {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
               </span>
             )}
+            {quip && <p className="tf-subnav-quip">{quip}</p>}
           </div>
 
           <div className="tf-subnav-actions" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            {pendingApprovalCount > 0 && (
+            {/* On Overview the Pending approval tile does this job. */}
+            {pendingApprovalCount > 0 && page !== 'overview' && (
               <button
                 type="button"
                 onClick={openReviewQueue}
+                className="tf-review-pill"
                 title={`${pendingApprovalCount} item${pendingApprovalCount !== 1 ? 's' : ''} pending approval`}
                 style={{
                   display: 'inline-flex',
@@ -364,11 +336,12 @@ export default function AdminDashboard() {
                 Review · {pendingApprovalCount}
               </button>
             )}
-            {sendMsg && page === 'email' && (
+            {sendMsg && (
               <span style={{ fontSize: 14, color: sendMsg.startsWith('Failed') ? 'var(--status-danger)' : 'var(--status-success)' }}>{sendMsg}</span>
             )}
+            <ThemeToggle />
             <button className="btn btn-ghost btn-sm btn-icon tf-header-ai-button" type="button" onClick={() => setShowAI(true)} aria-label="Open AI Assistant" title="AI Assistant">
-              <Sparkles size={20} strokeWidth={2.2} />
+              <TaskFlowMark size={18} />
             </button>
             <button type="button" className={`btn btn-ghost btn-sm btn-icon${refreshing ? ' tf-refresh-spin' : ''}`} onClick={refreshAll} disabled={refreshing} aria-label="Refresh" title="Refresh this page">
               <RefreshCw size={18} strokeWidth={2} />
@@ -379,10 +352,14 @@ export default function AdminDashboard() {
         {/* Same layout as the employee panel: icons beside the title, action buttons in their own row below. */}
         {page !== 'notifications' && page !== 'users' && page !== 'profile' && page !== 'leave' && page !== 'chat' && page !== 'files' && page !== 'whiteboard' && (
           <div className="tf-dashboard-actions tf-admin-actions">
-            <button className="btn btn-ghost btn-sm" onClick={handleSendReminders} disabled={sending} title="Send reminders" aria-label="Send reminders">
-              {sending ? <span className="spinner" /> : <Send size={13} />}
-              <span className="tf-btn-label">Send Reminders</span>
-            </button>
+            {TASK_VIEW_PAGES.includes(page) && <TaskViewSwitch page={page} onChange={navigateToPage} />}
+            {/* Reminders are about tasks due soon, so the button lives on Overview and the Tasks views only. */}
+            {(page === 'overview' || TASK_VIEW_PAGES.includes(page)) && (
+              <button className="btn btn-ghost btn-sm" onClick={handleSendReminders} disabled={sending} title="Email everyone who has a task due in the next 24 hours" aria-label="Send reminders">
+                {sending ? <span className="spinner" /> : <Send size={13} />}
+                <span className="tf-btn-label">Send Reminders</span>
+              </button>
+            )}
             {page !== 'meetings' && (
               <button
               className="btn btn-ghost btn-sm"
@@ -393,7 +370,7 @@ export default function AdminDashboard() {
               <Upload size={13} /> <span className="tf-btn-label">Import tasks</span>
             </button>
             )}
-            {page !== 'tasks' && (
+            {page !== 'tasks' && page !== 'kanban' && (
               <button
               className="btn btn-ghost btn-sm"
               type="button"
@@ -404,11 +381,11 @@ export default function AdminDashboard() {
             </button>
             )}
             {page !== 'meetings' && (
-              <button className="btn btn-primary btn-sm" type="button" style={{ fontWeight: 700 }} onClick={() => launchTaskForm()}>
+              <button className="btn btn-primary btn-sm tf-new-task-btn" type="button" style={{ fontWeight: 700 }} onClick={() => launchTaskForm()}>
               <Plus size={13} strokeWidth={3} /> New Task
             </button>
             )}
-            {page !== 'tasks' && (
+            {page !== 'tasks' && page !== 'kanban' && (
               <button className="btn btn-primary btn-sm" type="button" style={{ fontWeight: 700 }} onClick={() => launchMeetingForm()}>
               <Plus size={13} strokeWidth={3} /> New Meeting
             </button>
@@ -421,6 +398,7 @@ export default function AdminDashboard() {
           {/* ── OVERVIEW ── */}
           {page === 'overview' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+              {glanceTiles.length > 0 && (
               <div
                 className="tf-stat-grid"
                 style={{
@@ -429,152 +407,24 @@ export default function AdminDashboard() {
                   gap: 10,
                 }}
               >
-                <MiniStat label="Pending approval" value={pendingApprovalCount} />
-                <MiniStat label="Pending tasks" value={overviewStats?.pending_tasks} />
-                <MiniStat label="Pending meetings" value={overviewStats?.pending_meetings} />
-                <MiniStat label="Completed tasks" value={overviewStats?.completed_tasks} />
-                <MiniStat label="Completed meetings" value={overviewStats?.completed_meetings} />
-                <MiniStat label="Overdue tasks" value={overviewStats?.overdue_tasks} />
-                <MiniStat label="Overdue meetings" value={overviewStats?.overdue_meetings} />
-                <MiniStat label="Team members" value={overviewStats?.total_users} />
+                {glanceTiles.map((tile) => {
+                  const data = {
+                    'pending-approval': { value: pendingApprovalCount, onClick: openReviewQueue },
+                    'pending-tasks': { value: overviewStats?.pending_tasks, onClick: () => openList('tasks', 'pending') },
+                    'pending-meetings': { value: overviewStats?.pending_meetings, onClick: () => openList('meetings', 'scheduled') },
+                    'completed-tasks': { value: overviewStats?.completed_tasks, onClick: () => openList('tasks', 'completed') },
+                    'completed-meetings': { value: overviewStats?.completed_meetings, onClick: () => openList('meetings', 'completed') },
+                    // No list can be filtered to "overdue" yet, so these two are plain numbers rather than links to everything.
+                    'overdue-tasks': { value: overviewStats?.overdue_tasks },
+                    'overdue-meetings': { value: overviewStats?.overdue_meetings },
+                    'team-members': { value: overviewStats?.total_users, onClick: () => navigateToPage('users') },
+                  }[tile.id];
+                  return <MiniStat key={tile.id} label={tile.label} icon={tile.icon} tone={tile.tone} {...data} />;
+                })}
               </div>
-
-              {pendingApprovalCount > 0 && (
-                <div
-                  style={{
-                    background: 'var(--status-warning-bg)',
-                    border: '1px solid rgba(221,91,0,0.25)',
-                    borderRadius: 12,
-                    padding: '12px 16px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <span
-                      style={{
-                        fontSize: 11,
-                        fontWeight: 700,
-                        color: 'var(--status-warning)',
-                        background: 'rgba(221,91,0,0.10)',
-                        padding: '3px 9px',
-                        borderRadius: 999,
-                        letterSpacing: '0.04em',
-                        textTransform: 'uppercase',
-                      }}
-                    >
-                      Review queue
-                    </span>
-                    <span style={{ fontSize: 13, color: 'var(--tf-text)' }}>
-                      <strong>{pendingApprovalCount}</strong> item{pendingApprovalCount !== 1 ? 's' : ''} waiting
-                      for your approval
-                      {submittedTasks.length > 0 && submittedMeetings.length > 0
-                        ? ` (${submittedTasks.length} task${submittedTasks.length !== 1 ? 's' : ''}, ${submittedMeetings.length} meeting${submittedMeetings.length !== 1 ? 's' : ''})`
-                        : submittedTasks.length > 0
-                          ? ` (${submittedTasks.length} task${submittedTasks.length !== 1 ? 's' : ''})`
-                          : ` (${submittedMeetings.length} meeting${submittedMeetings.length !== 1 ? 's' : ''})`}
-                    </span>
-                  </div>
-                  <button className="btn btn-primary btn-sm" type="button" onClick={openReviewQueue}>
-                    Open review queue
-                  </button>
-                </div>
               )}
 
-              <div style={{ border: '1px solid var(--tf-border)', borderRadius: 18, overflow: 'hidden', background: 'var(--tf-panel)' }}>
-                <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--tf-border)' }}>
-                  <FilterBar
-                    filters={filters}
-                    onChange={setFilters}
-                    onClear={() => setFilters(FILTERS_DEFAULT)}
-                    includeAssignee
-                    assignees={allProfiles}
-                    searchPlaceholder={page === 'meetings' ? 'Search meetings' : 'Search tasks'}
-                  />
-                </div>
-              </div>
-
-              {overdue.length > 0 && (
-                <div
-                  style={{
-                    background: 'rgb(73 40 41 / 29%)',
-                    border: '1px solid rgb(185 22 27)',
-                    borderRadius: 6,
-                    padding: '11px 16px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                  }}
-                >
-                  <span style={{ fontSize: 18, fontWeight: 700, color: 'rgb(175 43 48)' }}>
-                    {overdue.length} task{overdue.length !== 1 ? 's' : ''} past due date
-                  </span>
-                  <button className="btn btn-ghost btn-sm" type="button" onClick={() => navigateToPage('tasks')}>
-                    View tasks
-                  </button>
-                </div>
-              )}
-
-              <div style={{ border: '1px solid var(--tf-border)', borderRadius: 18, overflow: 'hidden', background: 'var(--tf-panel)' }}>
-                <div
-                  style={{
-                    padding: '13px 16px',
-                    borderBottom: '1px solid var(--tf-border)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                  }}
-                >
-                  <span
-                    style={{
-                      fontSize: 12,
-                      fontWeight: 600,
-                      color: 'var(--tf-muted)',
-                      letterSpacing: '0.3px',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    Tasks &amp; meetings
-                  </span>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <button className="btn btn-ghost btn-sm btn-icon" type="button" onClick={() => { refetch(); refetchMeetings(); }}>
-                      <RefreshCw size={12} />
-                    </button>
-                    <button className="btn btn-ghost btn-sm" type="button" onClick={() => navigateToPage('tasks')}>
-                      Open full lists
-                    </button>
-                  </div>
-                </div>
-                {!showTaskLists && !showMeetingLists ? (
-                  <div className="empty">
-                    <div style={{ fontSize: 13, color: 'var(--tf-subhead)' }}>Both lists hidden by type filter</div>
-                  </div>
-                ) : (
-                  <OverviewUnified
-                    tasks={showTaskLists ? overviewTasks : []}
-                    meetings={showMeetingLists ? overviewMeetings : []}
-                    loading={(showTaskLists && loading) || (showMeetingLists && meetingsLoading)}
-                    meetingsLoading={false}
-                    profileById={profileById}
-                    onDeleteTask={deleteTask}
-                    onUpdateTaskStatus={updateStatus}
-                    onDeleteMeeting={deleteMeeting}
-                    onUpdateMeetingStatus={updateMeetingStatus}
-                    onOpenTaskDetail={setDetailTask}
-                    onOpenMeetingDetail={setDetailMeeting}
-                    onApproveTask={handleApproveTaskInline}
-                    onRequestChangesTask={handleRequestChangesTaskInline}
-                    onReopenTask={handleReopenTaskInline}
-                    onApproveMeeting={handleApproveMeetingInline}
-                    onRequestChangesMeeting={handleRequestChangesMeetingInline}
-                    onReopenMeeting={handleReopenMeetingInline}
-                    limit={50}
-                  />
-                )}
-              </div>
+              <OverviewHighlights tasks={tasks} meetings={meetings} projects={projects} onOpenTask={(t) => setDetailTask(t)} onNavigate={navigateToPage} />
             </div>
           )}
 
@@ -587,10 +437,10 @@ export default function AdminDashboard() {
                     filters={filters}
                     onChange={setFilters}
                     onClear={() => setFilters(FILTERS_DEFAULT)}
-                    includeType
                     includeAssignee
                     assignees={allProfiles}
-                    searchPlaceholder="Search tasks and meetings"
+                    kind={page === 'meetings' ? 'meeting' : 'task'}
+                    searchPlaceholder={page === 'meetings' ? 'Search meetings' : 'Search tasks'}
                   />
                 </div>
               </div>
@@ -600,7 +450,6 @@ export default function AdminDashboard() {
                   <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--tf-muted)', letterSpacing: '0.3px', textTransform: 'uppercase' }}>
                     {filtered.length} Task{filtered.length !== 1 ? 's' : ''}
                   </span>
-                  <button className="btn btn-ghost btn-sm btn-icon" onClick={refetch}><RefreshCw size={12} /></button>
                 </div>
                 {loading
                   ? <div style={{ padding: 40, display: 'flex', justifyContent: 'center' }}><span className="spinner" /></div>
@@ -623,7 +472,6 @@ export default function AdminDashboard() {
                   <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--tf-muted)', letterSpacing: '0.3px', textTransform: 'uppercase' }}>
                     {filteredMeetings.length} Meeting{filteredMeetings.length !== 1 ? 's' : ''}
                   </span>
-                  <button className="btn btn-ghost btn-sm btn-icon" onClick={refetchMeetings}><RefreshCw size={12} /></button>
                 </div>
                 {meetingsLoading
                   ? <div style={{ padding: 40, display: 'flex', justifyContent: 'center' }}><span className="spinner" /></div>
@@ -711,7 +559,7 @@ export default function AdminDashboard() {
 
           {/* ── USER MANAGEMENT ── */}
           {page === 'users' && (
-            <div style={{ maxWidth: 900 }}>
+            <div style={{ maxWidth: 900, margin: '0 auto' }}>
               <UserManagement key={refreshKey} />
             </div>
           )}
@@ -723,10 +571,9 @@ export default function AdminDashboard() {
                 borderRadius: 18,
                 background: 'var(--tf-panel)',
                 padding: '24px 28px',
-                maxWidth: 720,
               }}
             >
-              <NotificationSettings key={refreshKey} />
+              <NotificationSettings key={refreshKey} board="admin" />
             </div>
           )}
 
@@ -736,49 +583,10 @@ export default function AdminDashboard() {
           {page === 'files' && <Suspense fallback={<div className="spinner" style={{ width: 22, height: 22 }} />}><FileExplorer key={refreshKey} /></Suspense>}
           {page === 'whiteboard' && <Suspense fallback={<div className="spinner" style={{ width: 22, height: 22 }} />}><WhiteboardPage key={refreshKey} /></Suspense>}
 
-          {/* ── REMINDERS ── */}
-          {page === 'email' && (
-            <div style={{ maxWidth: 500 }}>
-              <div style={{ border: '1px solid var(--tf-border)', borderRadius: 18, overflow: 'hidden', background: 'var(--tf-panel)' }}>
-                <div style={{ padding: '13px 16px', borderBottom: '1px solid var(--tf-border)' }}>
-                  <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--tf-muted)', letterSpacing: '0.3px', textTransform: 'uppercase' }}>Email Reminders</span>
-                </div>
-                <div style={{ padding: '20px 20px 24px' }}>
-                  <p style={{ fontSize: 13, color: 'var(--tf-muted)', lineHeight: 1.8, marginBottom: 20 }}>
-                    Sends an AI-written reminder email to every employee with a task due within the next 24 hours. Each email is generated by the AI using the task title, due date, and employee name.
-                  </p>
-                  <button className="btn btn-primary" onClick={handleSendReminders} disabled={sending}
-                    style={{ width: '100%', justifyContent: 'center', padding: '10px' }}>
-                    {sending ? <><span className="spinner" /> Sending…</> : <><Send size={13} /> Send Reminders Now</>}
-                  </button>
-                  {sendMsg && (
-                    <div style={{ marginTop: 12, fontSize: 12, color: sendMsg.startsWith('Failed') ? 'var(--status-danger)' : 'var(--status-success)', textAlign: 'center' }}>
-                      {sendMsg}
-                    </div>
-                  )}
-                  <div style={{ marginTop: 20, borderTop: '1px solid var(--tf-border)', paddingTop: 20, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    {[
-                      'Scans all tasks due within 24 hours',
-                      'Generates personalized email per employee via AI',
-                      'Sends via Brevo SMTP API',
-                      'Logs every sent email in email_logs table',
-                    ].map((s, i) => (
-                      <div key={i} style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-                        <span style={{ fontSize: 11, color: 'var(--tf-subhead)', fontWeight: 600, minWidth: 16, paddingTop: 1 }}>{i + 1}.</span>
-                        <span style={{ fontSize: 12, color: 'var(--tf-subhead)', lineHeight: 1.6 }}>{s}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
         </div>
       </main>
 
       {/* Floating AI button */}
-      {!showAI && <AiFab onOpen={() => setShowAI(true)} />}
 
       {showAI   && <Suspense fallback={null}><AiChat  onClose={() => setShowAI(false)} /></Suspense>}
 

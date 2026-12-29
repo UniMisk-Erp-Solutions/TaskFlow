@@ -178,7 +178,7 @@ export const LANDING_PAGES = [
         bullets: [
           'Four lanes: Backlog, To Do, In Progress and Done.',
           'Drag a card between lanes to update its status.',
-          'Cards are tinted by priority: high is pink, medium is green and low is blue.',
+          'Cards are tinted by priority: high is lime, medium is green and low is blue.',
           'Filters narrow the board to the work you care about.',
         ],
       },

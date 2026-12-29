@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Check, X, RefreshCw, Copy, UserPlus } from 'lucide-react';
+import { Check, X, Copy, UserPlus } from 'lucide-react';
 import api from '../api';
 import { useAuth } from '../AuthContext';
 
@@ -50,9 +50,6 @@ export default function JoinRequests() {
           <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--tf-muted)', letterSpacing: '0.3px', textTransform: 'uppercase' }}>
             Join requests {pending.length > 0 && `(${pending.length})`}
           </span>
-          <div style={{ fontSize: 11, color: 'var(--tf-muted)', marginTop: 2 }}>
-            People who signed up using your organization code
-          </div>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -66,9 +63,6 @@ export default function JoinRequests() {
               <Copy size={12} /> Code: <strong style={{ letterSpacing: 2 }}>{joinCode}</strong>{copied && ' ✓'}
             </button>
           )}
-          <button className="btn btn-ghost btn-sm btn-icon" onClick={load} disabled={loading}>
-            <RefreshCw size={12} />
-          </button>
         </div>
       </div>
 
@@ -81,7 +75,6 @@ export default function JoinRequests() {
       ) : pending.length === 0 ? (
         <div style={{ padding: '20px 16px', fontSize: 12, color: 'var(--tf-muted)', display: 'flex', alignItems: 'center', gap: 8 }}>
           <UserPlus size={14} /> No pending requests.
-          {joinCode && <> Share code <strong style={{ letterSpacing: 2 }}>{joinCode}</strong> to let people request access.</>}
         </div>
       ) : (
         <div style={{ padding: '8px 16px 14px', display: 'flex', flexDirection: 'column', gap: 8 }}>

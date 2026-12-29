@@ -192,10 +192,10 @@ export default function TaskTable({
                 </td>
 
                 <td style={{ padding: '11px 14px', whiteSpace: 'nowrap' }}>
-                  <span style={{ fontSize: 14, color: overdue ? 'var(--status-danger)' : 'var(--tf-muted)' }}>
+                  <span className={overdue ? 'tf-overdue-date' : undefined} style={{ fontSize: 14, color: overdue ? 'var(--status-danger)' : 'var(--tf-muted)' }}>
                     {fmt(task.due_date)}
                   </span>
-                  {overdue && <div style={{ fontSize: 11, color: 'var(--status-danger)', marginTop: 2, fontWeight: 600 }}>Overdue</div>}
+                  {overdue && <div className="tf-overdue-label" style={{ fontSize: 11, color: 'var(--status-danger)', marginTop: 2, fontWeight: 600 }}>Overdue</div>}
                 </td>
 
                 <td style={{ padding: '11px 14px' }}>

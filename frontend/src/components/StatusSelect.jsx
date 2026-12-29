@@ -44,7 +44,9 @@ export default function StatusSelect({
   allowedOptions = null,
 }) {
   const map = MAPS[kind] || TASK_STATUS;
-  const meta = map[value] || { label: value || '—', color: '#475569', bg: 'rgba(71,85,105,0.10)' };
+  // An unknown status still reads as words ("in_review" → "In review"), never as a raw code.
+  const fallback = value ? String(value).replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : '—';
+  const meta = map[value] || { label: fallback, color: '#475569', bg: 'rgba(71,85,105,0.10)' };
   const base = allowedOptions || Object.keys(map);
   const options = base.includes(value) ? base : [value, ...base];
 
@@ -99,7 +101,7 @@ export default function StatusSelect({
         aria-hidden
         style={{ flexShrink: 0, opacity: 0.9 }}
       >
-        <path d="M2 4l4 4 4-4" style={{ stroke: meta.color }} strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M2 4l4 4 4-4" style={{ stroke: meta.solid ? '#ffffff' : meta.color }} strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
       <select
         value={value || ''}

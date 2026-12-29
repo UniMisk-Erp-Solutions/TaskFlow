@@ -73,7 +73,7 @@ describe('TaskGithubSection', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.put).toHaveBeenCalledWith(`/tasks/${TASK}/github/repo`, { repo: 'UniMisk-Erp-Solutions/TaskFlow', branch: '' }));
     expect(await screen.findByText('Repository saved.')).toBeInTheDocument();
-    expect(screen.getByText(/moves this task to Done for approval/i)).toBeInTheDocument();
+    expect(screen.getByText(/send this task for approval/i)).toBeInTheDocument();
   });
 
   it('shows the repository read-only to people who cannot edit', async () => {
@@ -101,7 +101,7 @@ describe('GithubConnectCard', () => {
     state.status = { configured: { oauth: true, app: true, webhook: true }, is_admin: false, connection: null, installations: [], setup: null };
     const { unmount } = render(<GithubConnectCard />);
     expect(await screen.findByRole('button', { name: /connect github/i })).toBeInTheDocument();
-    expect(screen.getByText(/no repositories are authorized yet/i)).toBeInTheDocument();
+    expect(screen.getByText(/no repositories yet/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /install github app/i })).toBeDisabled();
     unmount();
 
@@ -156,10 +156,11 @@ describe('GithubConnectCard saved token (polling fallback)', () => {
     expect(screen.getByRole('button', { name: /remove token/i })).toBeInTheDocument();
   });
 
-  it('explains when saving tokens is not enabled on the server', async () => {
+  it('hides the token section when saving tokens is not enabled on the server', async () => {
     state.status = { configured: { oauth: true, app: true, webhook: true, polling: false }, is_admin: false, connection: null, installations: [], token: null, setup: null };
     render(<GithubConnectCard />);
-    expect(await screen.findByText(/not enabled on this server yet/i)).toBeInTheDocument();
+    expect(await screen.findByText(/no repositories yet/i)).toBeInTheDocument();
+    expect(screen.queryByText(/use your own token/i)).toBeNull();
     expect(screen.queryByLabelText('GitHub token')).toBeNull();
   });
 });

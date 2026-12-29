@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { X, Pencil, Plus } from 'lucide-react';
 import api from '../api';
 import supabase from '../supabaseClient';
+import { realtimeOff } from '../realtimeState';
 import MultiEmployeeSelect from './MultiEmployeeSelect';
 import ProjectSelect from './ProjectSelect';
 import StatusBadge, { PriorityBadge } from './StatusBadge';
@@ -9,6 +10,11 @@ import HistoryTimeline from './HistoryTimeline';
 import AttachmentsSection from './AttachmentsSection';
 import TaskGithubSection from './TaskGithubSection';
 import { formatDate, formatDateTime } from '../lib/dateFormat';
+
+/** The server's copy of the task, or the one we were opened with when the answer isn't that task (e.g. an empty reply). */
+function pickRecord(data, task) {
+  return data && !Array.isArray(data) && typeof data === 'object' && data.id === task?.id ? data : task;
+}
 
 function assigneeNames(task, profileById) {
   const ids = task.assignee_ids?.length
@@ -102,6 +108,7 @@ export default function TaskDetailModal({
   const historyFnRef = useRef(getTaskHistory);
   historyFnRef.current = getTaskHistory;
   const editModeRef = useRef(false);
+  const pressedOutside = useRef(false); // a click only closes when it both starts and ends outside the pop-up
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -164,8 +171,9 @@ export default function TaskDetailModal({
       .get(`/tasks/${task.id}`)
       .then(({ data }) => {
         if (cancelled) return;
-        setRecord(data);
-        hydrateDraft(data);
+        const next = pickRecord(data, task);
+        setRecord(next);
+        hydrateDraft(next);
       })
       .catch(() => {
         if (cancelled) return;
@@ -184,7 +192,7 @@ export default function TaskDetailModal({
   // Realtime subscription for this task's history entries.
   useEffect(() => {
     if (!open || !task?.id) return undefined;
-    if (import.meta.env.VITE_DISABLE_REALTIME === 'true') return undefined;
+    if (realtimeOff()) return undefined;
     const channel = supabase
       .channel(`task-history:${task.id}:${Math.random().toString(36).slice(2)}`)
       .on(
@@ -207,14 +215,23 @@ export default function TaskDetailModal({
 
   useEffect(() => { editModeRef.current = editMode; }, [editMode]);
 
+  // Esc closes the task, like the other dialogs. A menu or picker open inside it handles Esc first (defaultPrevented).
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (event) => { if (event.key === 'Escape' && !event.defaultPrevented) onClose?.(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   // Quietly refresh the record (e.g. after a subtask was added elsewhere) without touching edit mode.
   useEffect(() => {
     if (!open || !task?.id || refreshSignal === undefined) return undefined;
     let cancelled = false;
     api.get(`/tasks/${task.id}`).then(({ data }) => {
       if (cancelled) return;
-      setRecord(data);
-      if (!editModeRef.current) hydrateDraft(data);
+      const next = pickRecord(data, task);
+      setRecord(next);
+      if (!editModeRef.current) hydrateDraft(next);
     }).catch(() => {});
     return () => { cancelled = true; };
   }, [open, task?.id, refreshSignal, hydrateDraft]);
@@ -243,8 +260,9 @@ export default function TaskDetailModal({
   async function refetchRecord() {
     try {
       const { data } = await api.get(`/tasks/${task.id}`);
-      setRecord(data);
-      if (!editModeRef.current) hydrateDraft(data);
+      const next = pickRecord(data, task);
+      setRecord(next);
+      if (!editModeRef.current) hydrateDraft(next);
     } catch {
       /* keep existing */
     }
@@ -389,8 +407,19 @@ export default function TaskDetailModal({
   const subtasks = record?.subtasks || [];
 
   return (
-    <div className="overlay" role="presentation">
-      <div className="modal" style={{ maxWidth: 560, width: '100%', maxHeight: '90vh', overflowY: 'auto' }} role="dialog" aria-modal="true">
+    <div
+      className="overlay"
+      role="presentation"
+      // Clicking outside the task closes it, unless you're in the middle of editing (so unsaved changes aren't lost).
+      // Selecting text inside and letting go outside doesn't count as a click outside.
+      onMouseDown={(e) => { pressedOutside.current = e.target === e.currentTarget; }}
+      onClick={(e) => {
+        const outside = pressedOutside.current && e.target === e.currentTarget;
+        pressedOutside.current = false;
+        if (outside && !editModeRef.current) onClose?.();
+      }}
+    >
+      <div className="modal" style={{ maxWidth: 560, width: '100%', maxHeight: 'calc(90vh / var(--tf-zoom, 1))', overflowY: 'auto' }} role="dialog" aria-modal="true">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
           <h2 style={{ margin: 0, fontSize: 16 }}>{editMode ? 'Edit task' : 'Task'}</h2>
           <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
@@ -520,7 +549,7 @@ export default function TaskDetailModal({
                 {canSubmit && (
                   <>
                     <div className="form-group" style={{ margin: 0 }}>
-                      <label className="form-label">What did you change / complete? (optional)</label>
+                      <label className="form-label">Note (optional)</label>
                       <textarea
                         className="input tf-work-note-input"
                         rows={3}
@@ -544,11 +573,11 @@ export default function TaskDetailModal({
                 {canReview && (
                   <>
                     <div className="form-group" style={{ margin: 0 }}>
-                      <label className="form-label">Reviewer note (required to reject)</label>
+                      <label className="form-label">Note</label>
                       <textarea
                         className="input"
                         rows={3}
-                        placeholder="Optional for approve · required when rejecting…"
+                        placeholder="Required to reject"
                         value={reviewNote}
                         onChange={(e) => setReviewNote(e.target.value)}
                       />
@@ -673,7 +702,7 @@ export default function TaskDetailModal({
                       ) : (
                         s.title
                       )}
-                      <span style={{ color: 'var(--tf-muted)', marginLeft: 8 }}>{s.status}</span>
+                      <span style={{ marginLeft: 8 }}><StatusBadge status={s.status} /></span>
                     </li>
                   ))}
                 </ul>
