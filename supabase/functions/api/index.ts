@@ -477,6 +477,9 @@ function publicStorageUrl(signedUrl: string, req: Request): string {
     const o = new URL(origin);
     u.protocol = o.protocol;
     u.host = o.host;
+    // Setting .host alone does not clear a port already on u (a WHATWG URL quirk), so the internal
+    // address's port (e.g. the :8000 Kong listens on) would otherwise leak into the public URL.
+    u.port = o.port;
     return u.toString();
   } catch {
     return signedUrl;
